@@ -3,7 +3,8 @@
 #include "game.h"
 
 #define MOVE_EVERY 2    /* 몇 틱마다 한 칸 움직이는지 (2틱 = 0.1초) */
-#define SWIM_CELLS 4    /* 키 한 번에 헤엄치는 칸 수 */
+#define SWIM_CELLS_VER 2    /* 키 한 번에 세로로 헤엄치는 칸 수 */
+#define SWIM_CELLS_HOR 5    /* 키 한 번에 가로로 헤엄치는 칸 수 */
 #define FISH_LEN   3    /* Lv1 물고기 "><>" 의 길이 */
 
 /* 게임 시작 상태 만들기 */
@@ -25,9 +26,12 @@ static void swim(Player *p, int dx, int dy)
 {
     p->dx = dx;
     p->dy = dy;
-    if (dx != 0)
+    if (dx != 0){
         p->face = dx;                /* 좌우로 갈 때만 그림 방향이 바뀜 */
-    p->swim_left = SWIM_CELLS;
+        p->swim_left = SWIM_CELLS_HOR;
+    }
+    else
+        p->swim_left = SWIM_CELLS_VER;
 }
 
 /* 키 하나를 처리 */
