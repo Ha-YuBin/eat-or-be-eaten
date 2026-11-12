@@ -1,25 +1,66 @@
 /* game.c - 플레이어 이동과 게임 규칙 (담당: 하유빈) */
 #include <string.h>
+#include <stdlib.h>
+#include <time.h>
 #include "game.h"
 
-#define MOVE_EVERY_VER 2    /* 몇 틱마다 세로로 한 칸 움직이는지 (2틱 = 0.1초) */
-#define MOVE_EVERY_HOR 2    /* 몇 틱마다 가로로 한 칸 움직이는지 (2틱 = 0.1초) */
-#define SWIM_CELLS_VER 2    /* 키 한 번에 세로로 헤엄치는 칸 수 */
+#define MOVE_EVERY_HOR 2    /* 가로: 2틱(0.1초)마다 한 칸 */
+#define MOVE_EVERY_VER 4    /* 세로: 4틱(0.2초)마다 한 칸 (터미널 칸이 세로로 길어서) */
 #define SWIM_CELLS_HOR 5    /* 키 한 번에 가로로 헤엄치는 칸 수 */
-#define FISH_LEN   3    /* Lv1 물고기 "><>" 의 길이 */
+#define SWIM_CELLS_VER 2    /* 키 한 번에 세로로 헤엄치는 칸 수 */
+
+#define NUM_FOODS   5       /* 화면에 있는 먹이 수 (*4개, @1개) */
+#define BOOST_TICKS 60      /* @ 부스트 시간: 60틱 = 3초 */
+
+/* 임시 테스트용 동물: 친구의 spawner가 오기 전까지만 1, 그다음 0으로 */
+#define TEST_ANIMALS 1
+
+/* 레벨별 물고기 길이. render.c의 모양 표와 반드시 같아야 함
+ * Lv1 ><>  Lv2 ><o>  Lv3 ><))o>  Lv4 ><((((o> */
+int fish_len(int level)
+{
+    static const int len[] = { 3, 4, 6, 8 };
+    if (level < 1) level = 1;
+    if (level > 4) level = 4;
+    return len[level - 1];
+}
+
+/* 먹이 하나를 맵 안 랜덤 위치에 놓음 */
+static void place_food(Food *f, char type)
+{
+    f->x = rand() % MAP_W;
+    f->y = rand() % MAP_H;
+    f->type = type;
+    f->alive = 1;
+}
 
 /* 게임 시작 상태 만들기 */
 void game_init(Game *g)
 {
+    /* 주의: lock(mutex)은 main.c에서 초기화하므로 memset으로 덮어쓰지 않게
+     * game_init은 pthread_mutex_init보다 먼저 호출되어야 함 */
     memset(g, 0, sizeof(*g));
+    srand((unsigned)time(NULL));    /* 랜덤 시드는 여기서 딱 한 번 */
+
     g->players = 1;
     g->running = 1;
 
     Player *p = &g->p[0];
-    p->x = (MAP_W - FISH_LEN) / 2;   /* 맵 가운데 */
+    p->x = (MAP_W - fish_len(1)) / 2;   /* 맵 가운데 */
     p->y = MAP_H / 2;
-    p->face = 1;                     /* 오른쪽을 보고 시작 */
+    p->face = 1;                        /* 오른쪽을 보고 시작 */
     p->level = 1;
+
+    /* 먹이 5개: 일반 * 4개, 보너스 @ 1개 */
+    for (int i = 0; i < NUM_FOODS; i++)
+        place_food(&g->foods[i], i == 0 ? '@' : '*');
+
+#if TEST_ANIMALS
+    /* 테스트용 동물 3마리 (spawner 완성되면 TEST_ANIMALS를 0으로) */
+    g->animals[0] = (Animal){ .x = 0,         .y = 3,  .dir =  1, .level = 1, .move_every = 4, .alive = 1 };
+    g->animals[1] = (Animal){ .x = MAP_W - 6, .y = 15, .dir = -1, .level = 3, .move_every = 3, .alive = 1 };
+    g->animals[2] = (Animal){ .x = 10,        .y = 6,  .dir =  1, .level = 1, .move_every = 6, .alive = 1 };
+#endif
 }
 
 /* 방향을 정하고, 헤엄칠 칸 수를 다시 채움 */
@@ -27,12 +68,12 @@ static void swim(Player *p, int dx, int dy)
 {
     p->dx = dx;
     p->dy = dy;
-    if (dx != 0){
+    if (dx != 0) {
         p->face = dx;                /* 좌우로 갈 때만 그림 방향이 바뀜 */
         p->swim_left = SWIM_CELLS_HOR;
-    }
-    else
+    } else {
         p->swim_left = SWIM_CELLS_VER;
+    }
 }
 
 /* 키 하나를 처리 */
@@ -41,6 +82,13 @@ void handle_key(Game *g, int key)
     Player *p1 = &g->p[0];
     /* 1인 모드에서는 방향키도 P1이 씀 */
     Player *p2 = (g->players == 2) ? &g->p[1] : &g->p[0];
+
+    if (key == 'q' || key == 'Q') {
+        g->running = 0;
+        return;
+    }
+    if (g->game_over)               /* 게임 오버 뒤에는 q만 받음 */
+        return;
 
     switch (key) {
     case 'w': case 'W': swim(p1,  0, -1); break;
@@ -52,8 +100,25 @@ void handle_key(Game *g, int key)
     case K_DOWN:  swim(p2,  0,  1); break;
     case K_LEFT:  swim(p2, -1,  0); break;
     case K_RIGHT: swim(p2,  1,  0); break;
+    }
+}
 
-    case 'q': case 'Q': g->running = 0; break;
+/* 점수를 더하고, 기준 점수를 넘으면 레벨업 */
+static void add_score(Player *p, int points)
+{
+    p->score += points;
+
+    int new_level = 1;
+    if (p->score >= 10) new_level = 2;
+    if (p->score >= 25) new_level = 3;
+    if (p->score >= 50) new_level = 4;
+
+    if (new_level > p->level) {
+        p->level = new_level;
+        /* 몸이 길어져서 오른쪽 테두리 밖으로 나가면 안쪽으로 당김 */
+        int max_x = MAP_W - fish_len(p->level);
+        if (p->x > max_x)
+            p->x = max_x;
     }
 }
 
@@ -66,8 +131,8 @@ static void move_player(Player *p)
     int nx = p->x + p->dx;
     int ny = p->y + p->dy;
 
-    /* 맵 밖으로 나가면 그 자리에서 멈춤 */
-    if (nx < 0 || nx > MAP_W - FISH_LEN || ny < 0 || ny > MAP_H - 1) {
+    /* 맵 밖으로 나가면 그 자리에서 멈춤 (몸 길이는 레벨마다 다름) */
+    if (nx < 0 || nx > MAP_W - fish_len(p->level) || ny < 0 || ny > MAP_H - 1) {
         p->swim_left = 0;
         return;
     }
@@ -76,9 +141,65 @@ static void move_player(Player *p)
     p->swim_left--;
 }
 
+/* 플레이어가 먹이 위에 있으면 먹기 */
+static void eat_food(Game *g, Player *p)
+{
+    int len = fish_len(p->level);
+    for (int i = 0; i < MAX_FOODS; i++) {
+        Food *f = &g->foods[i];
+        /* 같은 줄이고, 먹이가 물고기 몸통 범위 [x, x+len) 안에 있으면 */
+        if (!f->alive || f->y != p->y || f->x < p->x || f->x >= p->x + len)
+            continue;
+
+        if (f->type == '@') {
+            add_score(p, 3);
+            p->boost_ticks = BOOST_TICKS;   /* 3초 동안 빨라짐 */
+        } else {
+            add_score(p, 1);
+        }
+        place_food(f, f->type);             /* 다른 곳에 다시 생성 */
+    }
+}
+
+/* 적 동물 한 마리를 움직이고, 화면 밖으로 완전히 나가면 없앰 */
+static void move_animal(Game *g, Animal *a)
+{
+    if (g->tick % a->move_every != 0)
+        return;
+    a->x += a->dir;
+    if (a->x + fish_len(a->level) < 0 || a->x >= MAP_W)
+        a->alive = 0;
+}
+
+/* 플레이어와 동물이 부딪혔는지 확인하고 결과 처리 */
+static void check_animals(Game *g, Player *p)
+{
+    int plen = fish_len(p->level);
+    for (int i = 0; i < MAX_ANIMALS; i++) {
+        Animal *a = &g->animals[i];
+        if (!a->alive || a->y != p->y)
+            continue;
+
+        /* 두 가로 범위 [p.x, p.x+plen) 와 [a.x, a.x+alen) 가 겹치는지 */
+        int alen = fish_len(a->level);
+        if (p->x >= a->x + alen || a->x >= p->x + plen)
+            continue;
+
+        if (a->level < p->level) {
+            add_score(p, a->level * 2);     /* 약한 동물: 먹고 레벨×2점 */
+            a->alive = 0;
+        } else {
+            g->game_over = 1;               /* 같거나 강한 동물: 사망 */
+            return;
+        }
+    }
+}
+
 /* 매 틱마다 호출됨 */
 void game_update(Game *g)
 {
+    if (g->game_over)
+        return;
     g->tick++;
 
     for (int i = 0; i < g->players; i++) {
@@ -87,7 +208,24 @@ void game_update(Game *g)
         /* 세로로 헤엄치는 중이면 세로 간격, 아니면 가로 간격 */
         int every = (p->dy != 0) ? MOVE_EVERY_VER : MOVE_EVERY_HOR;
 
+        /* 부스트 중이면 간격 절반 (최소 1틱) */
+        if (p->boost_ticks > 0) {
+            every /= 2;
+            if (every < 1) every = 1;
+            p->boost_ticks--;
+        }
+
         if (g->tick % every == 0)
             move_player(p);
+
+        eat_food(g, p);
     }
+
+    for (int i = 0; i < MAX_ANIMALS; i++)
+        if (g->animals[i].alive)
+            move_animal(g, &g->animals[i]);
+
+    /* 동물이 움직인 뒤에 충돌 확인 (플레이어가 가만히 있어도 부딪힐 수 있음) */
+    for (int i = 0; i < g->players && !g->game_over; i++)
+        check_animals(g, &g->p[i]);
 }
