@@ -15,6 +15,15 @@
 #define K_DOWN  1002
 #define K_LEFT  1003
 #define K_RIGHT 1004
+#define MAX_ANIMALS 30
+
+typedef struct {
+    int x, y;
+    int dir;            /* 1 오른쪽으로, -1 왼쪽으로 */
+    int level;          /* 1~4 */
+    int move_every;     /* 몇 틱마다 한 칸 (작을수록 빠름) */
+    int alive;
+} Animal;
 
 typedef struct {
     int x, y;
@@ -35,6 +44,8 @@ typedef struct {
     Player p[2];
     int players;            /* 1 또는 2 */
     Food foods[MAX_FOODS];
+    Animal animals[MAX_ANIMALS];
+    int game_over;
     long tick;
     int running;
     pthread_mutex_t lock;   /* 입력 스레드와 메인 스레드가 같이 씀 */
@@ -52,6 +63,13 @@ void timer_start(int ms);
 
 /* input.c (김건호) */
 void input_start(Game *g);  /* 입력 스레드 시작 */
+
+/* spawner.c (김건호) */
+void spawner_start(Game *g);  /* 동물 생성 스레드 시작 */
+
+/* leaderboard.c (김건호) */
+void leaderboard_add(const char *name, int score);
+void leaderboard_show(void);
 
 /* game.c  (하유빈) */
 void game_init(Game *g);
