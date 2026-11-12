@@ -13,7 +13,7 @@ static int term_initialized = 0;
 static void sigint_handler(int sig) {
     (void)sig;
     term_restore();
-    exit(0);
+    _exit(0);
 }
 
 void term_init(void) {
@@ -50,7 +50,8 @@ void term_restore(void) {
         /* 원본 터미널 설정으로 복구 */
         tcsetattr(STDIN_FILENO, TCSANOW, &orig_termios);
         /* 커서 재표시 및 ANSI 스타일 초기화 */
-        write(STDOUT_FILENO, "\033[?25h\033[0m\n", 10);
+        const char *s = "\033[?25h\033[0m\n";
+        write(STDOUT_FILENO, s, strlen(s));
     }
 }
 
