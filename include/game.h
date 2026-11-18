@@ -8,21 +8,19 @@
 #define MAP_H 20
 #define TICK_MS 50          /* 0.05초 */
 
-<<<<<<< HEAD
-#define MAX_FOODS 10
-#define MAX_ANIMALS 30
-#define MAX_WALLS 8
-#define MAX_STAGES 8
-=======
 #define MAX_FOODS 11
 #define MAX_ANIMALS 40
-#define INITIAL_FOOD_COUNT 7       /* 게임 시작 시 화면에 놓는 먹이 수 */
-#define FOOD_LIFETIME_SECONDS 12   /* 먹히지 않은 먹이가 재배치되기까지의 시간 */
+#define INITIAL_FOOD_COUNT 7         /* 게임 시작 시 화면에 놓는 먹이 수 */
+#define FOOD_LIFETIME_SECONDS 12     /* 먹히지 않은 먹이가 재배치되기까지의 시간 */
 
 #define ANIMAL_SPAWN_INTERVAL_MS 600 /* 물고기 생성 시도 간격 */
 #define ANIMAL_STAGE_SECONDS 30      /* 난이도 단계가 바뀌는 시간 */
-#define ANIMAL_MIN_GAP 50             /* 같은 줄에서 물고기 사이에 비워둘 칸 수 */
->>>>>>> f31241e (feat(spawner,game): restrict animal spawns by time/level and add food respawn logic)
+#define ANIMAL_MIN_GAP 50            /* 같은 줄에서 물고기 사이에 비워둘 칸 수 */
+
+#define MAX_WALLS 8
+#define MAX_STAGES 8
+#define MAX_SPIKES 8
+#define ENERGY_MAX 100      /* 에너지 최대값 */
 
 /* 방향키 코드 (일반 키는 'w','a','s','d','q' 그대로) */
 #define K_UP    1001
@@ -46,19 +44,30 @@ typedef struct {
     int level, score;       /* level 1~4 */
     int swim_left;          /* 남은 헤엄 칸 수 */
     int boost_ticks;        /* @ 부스트 남은 틱 */
+    int energy;             /* 에너지 0~ENERGY_MAX, 0이 되면 사망 (hunger.c) */
 } Player;
 
 typedef struct {
     int x, y;
-<<<<<<< HEAD
     char type;              /* '*' +1점, '@' +3점 부스트, 'x' 독 -2점, 'F' 얼음(적 정지) */
-    int life;               /* 남은 수명 (김건호: spawner에서 관리) */
-=======
-    char type;              /* '*' 일반 +1점, '@' 보너스 +3점 */
     long expires_tick;      /* 이 틱에 도달하면 먹이를 새 위치로 재배치 */
->>>>>>> f31241e (feat(spawner,game): restrict animal spawns by time/level and add food respawn logic)
     int alive;
 } Food;
+
+/* 복어: 등장 후 시간이 지나면 부풀다가 터짐 */
+typedef struct {
+    int x, y;
+    int age;                /* 등장 후 지난 틱 */
+    int alive;
+} Puffer;
+
+/* 복어가 터질 때 8방향으로 날아가는 가시 */
+typedef struct {
+    int x, y;
+    int dx, dy;             /* 날아가는 방향 (-1, 0, 1) */
+    int dist;               /* 지금까지 날아간 칸 수 */
+    int alive;
+} Spike;
 
 /* 스테이지(맵) 정보: stages/ 폴더의 .txt 파일에서 읽어옴 */
 typedef struct {
@@ -76,6 +85,9 @@ typedef struct {
     int wall_x[MAX_WALLS], wall_y[MAX_WALLS];   /* 오염된 바다: 쓰레기 벽 # */
     int n_walls;
     int frozen_ticks;       /* 얼음 바다: F 먹으면 적이 멈추는 남은 틱 */
+    Puffer puffer;          /* 복어 (화면에 최대 1마리) */
+    Spike spikes[MAX_SPIKES];
+    long next_puffer;       /* 다음 복어가 나올 틱 */
     int game_over;
     int winner;             /* 2인용: 0 진행 중, 1 P1 승리, 2 P2 승리 */
     long tick;
@@ -98,6 +110,10 @@ void input_start(Game *g);  /* 입력 스레드 시작 */
 /* spawner.c (김건호) */
 void spawner_start(Game *g);  /* 동물 생성 스레드 시작 */
 void spawner_stop(void);      /* 동물 생성 스레드 끝내기 (끝날 때까지 기다림) */
+
+/* hunger.c (김건호) */
+void energy_update(Game *g);            /* 매 틱 호출: 에너지 감소, 0이면 game_over */
+void energy_eat(Player *p, int amount); /* 먹을 때 호출: amount = 먹은 것의 점수 */
 
 /* leaderboard.c (김건호) */
 void leaderboard_add(const char *name, int score);

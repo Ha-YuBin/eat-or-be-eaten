@@ -55,6 +55,12 @@ void* spawner_thread_func(void *arg) {
         /* 게임 업데이트와 동시 접근하지 않도록 동물 배열을 잠금 */
         pthread_mutex_lock(&g->lock);
 
+        /* 얼음 바다: F를 먹어서 적이 멈춘 동안에는 새로 만들지 않음 */
+        if (g->frozen_ticks > 0) {
+            pthread_mutex_unlock(&g->lock);
+            continue;
+        }
+
         int alive_count = 0;
         int free_slot = -1;
         /* 현재 생존 수를 세고 재사용할 빈 배열 칸을 찾음 */
@@ -105,6 +111,7 @@ void* spawner_thread_func(void *arg) {
                 animal->dir = dir;
                 animal->level = animal_level;
                 animal->move_every = base_move_every;
+                animal->slide_left = 0;         /* 얼음 바다 미끄러짐 초기화 */
                 animal->alive = 1;
             }
         }
