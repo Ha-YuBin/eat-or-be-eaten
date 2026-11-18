@@ -112,8 +112,9 @@ int  read_key(void);        /* 키 없으면 -1 */
 extern volatile sig_atomic_t tick_flag;
 void timer_start(int ms);
 
-/* input.c (김건호) */
-void input_start(Game *g);  /* 입력 스레드 시작 */
+/* input.c (하유빈) */
+void input_start(void);     /* 입력 스레드 시작 (프로그램 시작 시 한 번) */
+int  input_get(void);       /* 키 대기열에서 하나 꺼내기, 없으면 -1 */
 
 /* spawner.c (김건호) */
 void spawner_start(Game *g);  /* 동물 생성 스레드 시작 */

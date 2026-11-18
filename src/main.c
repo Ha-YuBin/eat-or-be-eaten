@@ -1,8 +1,20 @@
 /* main.c - 메인 메뉴와 게임 흐름 */
 #include <stdio.h>
 #include <unistd.h>
+#include <signal.h>
 #include <pthread.h>
 #include "game.h"
+
+/* SIGALRM 막기/풀기: 스레드를 만들기 전에 막아두면
+ * 새 스레드는 막힌 상태를 물려받아 SIGALRM을 받지 않음
+ * -> 타이머 시그널은 항상 메인 스레드의 pause()를 깨움 */
+static void block_alarm(int block)
+{
+    sigset_t set;
+    sigemptyset(&set);
+    sigaddset(&set, SIGALRM);
+    pthread_sigmask(block ? SIG_BLOCK : SIG_UNBLOCK, &set, NULL);
+}
 
 /* 다음 틱(0.05초)까지 잠자기: SIGALRM이 오면 pause()에서 깨어남 */
 static void wait_tick(void)
@@ -29,7 +41,7 @@ static int run_menu(void)
         wait_tick();
 
         int k;
-        while ((k = read_key()) != -1) {
+        while ((k = input_get()) != -1) {
             if (k == 'w' || k == 'W' || k == K_UP)
                 sel = (sel + 3) % 4;            /* 위로 (맨 위에서 누르면 맨 아래로) */
             else if (k == 's' || k == 'S' || k == K_DOWN)
@@ -53,7 +65,7 @@ static int run_stage_menu(const Stage *list, int n)
         wait_tick();
 
         int k;
-        while ((k = read_key()) != -1) {
+        while ((k = input_get()) != -1) {
             if (k == 'q' || k == 'Q')
                 return -1;
             if (n == 0)
@@ -80,7 +92,9 @@ static void play_game(int players, const Stage *stage)
     pthread_mutex_init(&g.lock, NULL);  /* mutex 초기화는 반드시 game_init 다음 */
 
     clear_screen();
+    block_alarm(1);
     spawner_start(&g);                  /* 동물 생성 스레드 시작 */
+    block_alarm(0);
 
     while (g.running) {                 /* q를 누르면 running = 0 -> 메뉴로 */
         wait_tick();
@@ -89,7 +103,7 @@ static void play_game(int players, const Stage *stage)
         pthread_mutex_lock(&g.lock);
 
         int k;
-        while ((k = read_key()) != -1)  /* 쌓인 키 전부 처리 */
+        while ((k = input_get()) != -1)  /* 쌓인 키 전부 처리 */
             handle_key(&g, k);
 
         game_update(&g);
@@ -117,7 +131,7 @@ static void show_leaderboard(void)
 
     for (;;) {
         wait_tick();
-        if (read_key() != -1)
+        if (input_get() != -1)
             break;
     }
 }
@@ -134,6 +148,11 @@ int main(void)
     }
 
     term_init();
+
+    block_alarm(1);
+    input_start();                      /* 입력 스레드 시작 (끝날 때까지 계속 돎) */
+    block_alarm(0);
+
     timer_start(TICK_MS);
 
     for (;;) {
