@@ -128,6 +128,11 @@ void energy_eat(Player *p, int amount); /* 먹을 때 호출: amount만큼 에�
 void leaderboard_add(const char *name, int score);
 void leaderboard_show(void);
 
+/* settings.c (하유빈) */
+#define NAME_MAX_LEN 10                        /* 닉네임 최대 글자 수 */
+void settings_load(char *name, int size);      /* settings.txt에서 닉네임 읽기 */
+void settings_save(const char *name);          /* settings.txt에 닉네임 저장 */
+
 /* game.c  (하유빈) */
 void game_init(Game *g);
 void game_setup_players(Game *g, int n);  /* 1인/2인 시작 위치 설정 */
@@ -141,10 +146,11 @@ int  stage_load_all(Stage *list, int max);  /* stages 폴더의 .txt 파일 읽�
 
 /* render.c (하유빈) */
 void render(const Game *g);
-void render_menu(int sel);  /* 메인 메뉴 그리기 (sel: 선택된 항목 0~3) */
+void render_menu(int sel);  /* 메인 메뉴 그리기 (sel: 선택된 항목 0~4) */
 void render_stage_menu(const Stage *list, int n, int sel);  /* 맵 선택 화면 */
 void render_panel(const char *title, const char *const *lines,
                   const int *swatches, int line_count, int selected,
                   const char *footer1, const char *footer2);
+
 
 #endif

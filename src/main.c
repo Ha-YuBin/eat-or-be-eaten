@@ -1,4 +1,7 @@
 /* main.c - 메인 메뉴와 게임 흐름 */
+#include <stdio.h>
+#include <string.h>
+#include <ctype.h>
 #include <unistd.h>
 #include <signal.h>
 #include <pthread.h>
@@ -29,7 +32,13 @@ static void clear_screen(void)
     write(STDOUT_FILENO, "\033[2J\033[H", 7);
 }
 
-/* 메인 메뉴: 고른 항목 번호(0~3)를 돌려줌 */
+#define MENU_COUNT 5                    /* 1 싱글, 2 2인, 3 리더보드, 4 설정, 5 종료 */
+#define MENU_QUIT  4
+
+/* 지금 닉네임 (settings.txt에서 읽어옴) */
+static char nickname[NAME_MAX_LEN + 1];
+
+/* 메인 메뉴: 고른 항목 번호(0~4)를 돌려줌 */
 static int run_menu(void)
 {
     int sel = 0;
@@ -42,13 +51,80 @@ static int run_menu(void)
         int k;
         while ((k = input_get()) != -1) {
             if (k == 'w' || k == 'W' || k == K_UP)
-                sel = (sel + 3) % 4;            /* 위로 (맨 위에서 누르면 맨 아래로) */
+                sel = (sel + MENU_COUNT - 1) % MENU_COUNT;  /* 위로 (맨 위에서 누르면 맨 아래로) */
             else if (k == 's' || k == 'S' || k == K_DOWN)
-                sel = (sel + 1) % 4;            /* 아래로 */
+                sel = (sel + 1) % MENU_COUNT;               /* 아래로 */
             else if (k == '\n' || k == '\r' || k == ' ')
                 return sel;                     /* Enter 또는 스페이스로 선택 */
-                        else if (k == 'q' || k == 'Q')
-                return 3;                       /* q: 바로 종료 (4. Quit과 같음) */                 /* 숫자 키로 바로 선택 */
+            else if (k >= '1' && k < '1' + MENU_COUNT)
+                return k - '1';                 /* 숫자 키로 바로 선택 */
+            else if (k == 'q' || k == 'Q')
+                return MENU_QUIT;               /* q: 바로 종료 */
+        }
+    }
+}
+
+/* 닉네임 입력 화면: 영문, 숫자, _ 만 최대 NAME_MAX_LEN 글자
+ * Enter = 저장, Backspace = 한 글자 지우기, 아무것도 안 쓰고 Enter = 취소 */
+static void edit_nickname(void)
+{
+    char buf[NAME_MAX_LEN + 1] = "";
+    int len = 0;
+    clear_screen();
+
+    for (;;) {
+        char line[NAME_MAX_LEN + 8];
+        snprintf(line, sizeof(line), "> %s_", buf);   /* _ 는 입력 위치 표시 */
+        const char *lines[] = { line, "", "letters, numbers, _ (max 10)" };
+        render_panel("ENTER NICKNAME", lines, NULL, 3, -1,
+                     "Enter: save | Backspace: delete", "Enter with empty name: cancel");
+        wait_tick();
+
+        int k;
+        while ((k = input_get()) != -1) {
+            if (k == '\n' || k == '\r') {
+                if (len > 0) {
+                    strcpy(nickname, buf);
+                    settings_save(nickname);    /* 파일에 저장 -> 다음 실행에도 유지 */
+                }
+                return;
+            } else if ((k == 127 || k == 8) && len > 0) {
+                buf[--len] = '\0';              /* Backspace (터미널마다 127 또는 8) */
+            } else if (len < NAME_MAX_LEN && k < 128 &&
+                       (isalnum(k) || k == '_')) {
+                buf[len++] = (char)k;
+                buf[len] = '\0';
+            }
+        }
+    }
+}
+
+/* 설정 화면: 닉네임 바꾸기, 돌아가기 */
+static void run_settings(void)
+{
+    int sel = 0;
+    clear_screen();
+
+    for (;;) {
+        char name_line[40];
+        snprintf(name_line, sizeof(name_line), "1. Nickname : %s", nickname);
+        const char *lines[] = { name_line, "2. Back" };
+        render_panel("SETTINGS", lines, NULL, 2, sel,
+                     "W/S or arrows: move | Enter: select", "Q: back to menu");
+        wait_tick();
+
+        int k;
+        while ((k = input_get()) != -1) {
+            if (k == 'q' || k == 'Q')
+                return;
+            if (k == 'w' || k == 'W' || k == K_UP || k == 's' || k == 'S' || k == K_DOWN)
+                sel = 1 - sel;                  /* 항목이 2개라 위/아래 모두 바꾸기 */
+            else if (k == '2' || ((k == '\n' || k == '\r' || k == ' ') && sel == 1))
+                return;
+            else if (k == '1' || k == '\n' || k == '\r' || k == ' ') {
+                edit_nickname();
+                clear_screen();
+            }
         }
     }
 }
@@ -117,7 +193,7 @@ static void play_game(int players, const Stage *stage)
     pthread_mutex_destroy(&g.lock);
 
     if (players == 1)                   /* 1인용 점수만 리더보드에 기록 */
-        leaderboard_add("PLAYER", g.p[0].score);
+        leaderboard_add(nickname, g.p[0].score);   /* 설정한 닉네임으로 기록 */
 }
 
 /* 리더보드 화면: 아무 키나 누르면 메뉴로 */
@@ -144,6 +220,8 @@ int main(void)
         n_stages = 1;
     }
 
+    settings_load(nickname, sizeof(nickname));   /* 저장된 닉네임 불러오기 */
+
     term_init();
 
     block_alarm(1);
@@ -160,8 +238,10 @@ int main(void)
                 play_game(choice == 0 ? 1 : 2, &stages[s]);
         } else if (choice == 2)
             show_leaderboard();
+        else if (choice == 3)
+            run_settings();
         else
-            break;                      /* 4. Quit */
+            break;                      /* 5. Quit */
     }
 
     clear_screen();

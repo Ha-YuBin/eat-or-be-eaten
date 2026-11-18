@@ -30,7 +30,7 @@ make
 |---|---|
 | `W` `A` `S` `D` | P1 이동 (1인용에서는 방향키도 사용 가능) |
 | 방향키 | P2 이동 (2인용) |
-| `Q` | 게임 중: 메뉴로 돌아가기 / 맵 선택 화면: 뒤로 |
+| `Q` | 메인 메뉴: 종료 / 게임 중: 메뉴로 돌아가기 / 다른 화면: 뒤로 |
 | `Enter` 또는 숫자키 | 메뉴 선택 |
 | `Ctrl+C` | 강제 종료 (터미널 설정은 자동으로 복구됨) |
 
@@ -105,8 +105,12 @@ bg=254        # 배경색 (256색 번호)
 feature=2     # 0 기본, 1 오염된 바다, 2 얼음 바다
 ```
 
-### 리더보드
-1인용 게임이 끝나면 점수가 `leaderboard.dat`에 저장되고, 메뉴에서 상위 10명을 볼 수 있습니다.
+### 메뉴
+`1. Single Play` · `2. 2P Battle` · `3. Leaderboard` · `4. Settings` · `5. Quit`
+
+### 리더보드와 닉네임
+- `4. Settings`에서 닉네임(영문·숫자·`_`, 최대 10자)을 정할 수 있고, `settings.txt`에 저장되어 다시 실행해도 유지됩니다.
+- 1인용 게임이 끝나면 그 닉네임으로 점수가 `leaderboard.dat`에 저장되고, 메뉴에서 상위 10명을 볼 수 있습니다.
 
 ---
 
@@ -123,6 +127,7 @@ feature=2     # 0 기본, 1 오염된 바다, 2 얼음 바다
 | 타이머 시그널을 메인 스레드로만 | `pthread_sigmask` | `main.c` |
 | 스레드 간 게임 데이터 보호 | `pthread_mutex_lock` / `unlock` | `main.c`, `spawner.c` |
 | 리더보드 저장 | `open`, `read`, `write`, `lseek`, `close` | `leaderboard.c` |
+| 닉네임 저장 | `open`, `read`, `write`, `close` | `settings.c` |
 | 맵 목록 읽기 | `opendir`, `readdir`, `closedir`, `stat` | `stage.c` |
 
 ### 구조
@@ -158,6 +163,7 @@ eat-or-be-eaten/
 │   ├── game.c          이동, 충돌, 점수, 맵 규칙, 복어  (하유빈)
 │   ├── render.c        화면, 메뉴 그리기                (하유빈)
 │   ├── stage.c         stages 폴더 읽기                 (하유빈)
+│   ├── settings.c      닉네임 저장과 불러오기            (하유빈)
 │   ├── input.c         입력 스레드, 키 대기열            (하유빈)
 │   ├── term.c          터미널 raw 모드, 키 입력          (김건호)
 │   ├── timer.c         SIGALRM 타이머                   (김건호)

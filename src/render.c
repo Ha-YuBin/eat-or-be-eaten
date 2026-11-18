@@ -355,11 +355,12 @@ void render_menu(int sel)
         "1. Single Play",
         "2. 2P Battle",
         "3. Leaderboard",
-        "4. Quit"
+        "4. Settings",
+        "5. Quit"
     };
     render_panel("EAT OR BE EATEN", lines, NULL,
                  (int)(sizeof(lines) / sizeof(lines[0])), sel + 1,
-                 "W/S or arrows: move | Enter: select | 1-4: shortcut", "");
+                 "W/S or arrows: move | Enter: select | 1-5: shortcut", "Q: quit");
 }
 
 /* 게임 화면과 같은 프레임에 맵 목록을 중앙 배치 */
