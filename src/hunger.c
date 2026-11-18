@@ -1,3 +1,4 @@
+/* hunger.c - 에너지 감소와 회복 */
 #include "game.h"
 
 void energy_update(Game *g)
@@ -10,9 +11,8 @@ void energy_update(Game *g)
 
     for (int i = 0; i < g->players; i++) {
         Player *p = &g->p[i];
-        int drain = p->level * ENERGY_DRAIN_PER_LEVEL;
+        p->energy -= p->level * ENERGY_DRAIN_PER_LEVEL;
 
-        p->energy -= drain;
         if (p->energy <= 0) {
             p->energy = 0;
             if (exhausted_player == -1)
@@ -36,6 +36,6 @@ void energy_eat(Player *p, int amount)
         return;
 
     p->energy += amount;
-    if (p->energy > MAX_ENERGY)
-        p->energy = MAX_ENERGY;
+    if (p->energy > ENERGY_MAX)
+        p->energy = ENERGY_MAX;
 }

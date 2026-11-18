@@ -102,6 +102,7 @@ feature=2     # 0 기본, 1 오염된 바다, 2 얼음 바다
 | 화면 출력 | `write` + ANSI escape code (ncurses 미사용) | `render.c` |
 | 적 물고기 생성 스레드 | `pthread_create`, `pthread_join`, `pthread_sigmask` | `spawner.c` |
 | 스레드 간 데이터 보호 | `pthread_mutex_lock` / `unlock` | `main.c`, `spawner.c` |
+| 에너지 감소와 회복 | 게임 틱 및 먹이 처리 | `game.c`, `hunger.c` |
 | 리더보드 저장 | `open`, `read`, `write`, `lseek`, `close` | `leaderboard.c` |
 | 맵 목록 읽기 | `opendir`, `readdir`, `closedir`, `stat` | `stage.c` |
 
@@ -113,7 +114,7 @@ feature=2     # 0 기본, 1 오염된 바다, 2 얼음 바다
  │ pause() → SIGALRM    │            │ 0.6초마다             │
  │ 키 입력 처리          │            │ 적 물고기 생성        │
  │ game_update (이동,    │            │                      │
- │   충돌, 점수)         │◄── mutex ──►│ g->animals 에 추가   │
+ │ 충돌, 점수, 에너지)   │◄── mutex ──►│ g->animals 에 추가   │
  │ render (화면 출력)    │            │                      │
  └──────────────────────┘            └──────────────────────┘
 ```
@@ -136,6 +137,7 @@ eat-or-be-eaten/
 ├── src/
 │   ├── main.c          메뉴와 게임 흐름
 │   ├── game.c          이동, 충돌, 점수, 맵 규칙        (하유빈)
+│   ├── hunger.c        에너지 감소와 회복                (김건호)
 │   ├── render.c        화면, 메뉴 그리기                (하유빈)
 │   ├── stage.c         stages 폴더 읽기                 (하유빈)
 │   ├── term.c          터미널 raw 모드, 키 입력          (김건호)

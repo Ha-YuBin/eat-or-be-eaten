@@ -43,15 +43,6 @@ static void write_all(const char *s, size_t n)
 #define C_P1      1
 #define C_P2      2
 #define C_MAP     3
-#define ENERGY_BAR_WIDTH 10
-
-static void make_energy_bar(int energy, char bar[ENERGY_BAR_WIDTH + 1])
-{
-    int filled = energy * ENERGY_BAR_WIDTH / MAX_ENERGY;
-    for (int i = 0; i < ENERGY_BAR_WIDTH; i++)
-        bar[i] = i < filled ? '#' : '-';
-    bar[ENERGY_BAR_WIDTH] = '\0';
-}
 
 static void color_code(char *buf, size_t n, int c, int bg)
 {
@@ -79,6 +70,21 @@ static void put_text(char grid[SCR_H][SCR_W], char color[SCR_H][SCR_W],
             color[gy][gx] = (char)c;
         }
     }
+}
+
+/* 에너지 바: [########] 8칸, 에너지 비율만큼 # 로 채움 */
+static void energy_bar(char *buf, int energy)
+{
+    int cells = 8;
+    int filled = (energy * cells + ENERGY_MAX - 1) / ENERGY_MAX;   /* 조금이라도 있으면 1칸 */
+    if (energy <= 0) filled = 0;
+    if (filled > cells) filled = cells;
+
+    buf[0] = '[';
+    for (int i = 0; i < cells; i++)
+        buf[1 + i] = (i < filled) ? '#' : ' ';
+    buf[cells + 1] = ']';
+    buf[cells + 2] = '\0';
 }
 
 void render(const Game *g)
@@ -175,34 +181,30 @@ void render(const Game *g)
         out[len++] = '\n';
     }
 
-    /* 7. 점수판 한 줄 (부스트 중이면 BOOST 표시, 끝의 \033[K = 줄 나머지 지우기) */
-    const Player *p1 = &g->p[0];
-    char p1_energy_bar[ENERGY_BAR_WIDTH + 1];
-    make_energy_bar(p1->energy, p1_energy_bar);
-    const char *freeze = g->frozen_ticks > 0 ? " FREEZE!" : "";
-    if (g->players == 2) {
-        const Player *p2 = &g->p[1];
-        char p2_energy_bar[ENERGY_BAR_WIDTH + 1];
-        make_energy_bar(p2->energy, p2_energy_bar);
+    /* 7. 점수판 두 줄
+     *  첫 줄: 플레이어 정보 (레벨, 점수, 에너지 바, 부스트)
+     *  둘째 줄: 맵 이름, 얼음 정지, 조작 안내 */
+    for (int i = 0; i < g->players; i++) {
+        const Player *p = &g->p[i];
+        char bar[16];
+        energy_bar(bar, p->energy);
+        int low = p->energy * 4 < ENERGY_MAX;       /* 25% 미만이면 빨간 경고 */
+
         len += (size_t)snprintf(out + len, sizeof(out) - len,
-                                " \033[1;97;48;5;25m P1 \033[0m Lv%d Score %d %s | "
-                                "\033[1;97;48;5;160m P2 \033[0m Lv%d Score %d %s | %s%s  [Q] menu\033[K",
-                                p1->level, p1->score, p1->boost_ticks > 0 ? "BOOST!" : "      ",
-                                p2->level, p2->score, p2->boost_ticks > 0 ? "BOOST!" : "      ",
-                                g->stage.name, freeze);
-        len += (size_t)snprintf(out + len, sizeof(out) - len,
-                                "\r\n Energy P1 [%s] %3d/%d | P2 [%s] %3d/%d\033[K",
-                                p1_energy_bar, p1->energy, MAX_ENERGY,
-                                p2_energy_bar, p2->energy, MAX_ENERGY);
-    } else {
-        len += (size_t)snprintf(out + len, sizeof(out) - len,
-                                " \033[1;97;48;5;25m P1 \033[0m Lv%d  Score %d  %s  | %s%s   [WASD] move  [Q] menu\033[K",
-                                p1->level, p1->score, p1->boost_ticks > 0 ? "BOOST!" : "      ",
-                                g->stage.name, freeze);
-        len += (size_t)snprintf(out + len, sizeof(out) - len,
-                                "\r\n Energy P1 [%s] %3d/%d\033[K",
-                                p1_energy_bar, p1->energy, MAX_ENERGY);
+                                "%s\033[1;97;48;5;%dm P%d \033[0m Lv%d %3dpt EN%s%s\033[0m %s",
+                                i == 0 ? " " : " | ",
+                                i == 0 ? 25 : 160, i + 1,
+                                p->level, p->score,
+                                low ? "\033[1;31m" : "", bar,
+                                p->boost_ticks > 0 ? "BOOST" : "     ");
     }
+    len += (size_t)snprintf(out + len, sizeof(out) - len, "\033[K\r\n");
+
+    len += (size_t)snprintf(out + len, sizeof(out) - len,
+                            " %s%s   %s[Q] menu\033[K",
+                            g->stage.name,
+                            g->frozen_ticks > 0 ? "  FREEZE!" : "",
+                            g->players == 2 ? "P1 WASD  P2 Arrows  " : "[WASD] move  ");
 
     /* 8. 한 번에 출력 */
     write_all(out, len);

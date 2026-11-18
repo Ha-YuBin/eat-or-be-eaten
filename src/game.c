@@ -14,6 +14,9 @@
 #define SLIDE_CELLS 3       /* 얼음 바다: 적이 한 번 미끄러질 때 칸 수 */
 #define SLIDE_CHANCE 10     /* 얼음 바다: 적이 움직일 때 미끄러질 확률(%) */
 
+/* 임시 테스트용 동물: 친구의 spawner가 오기 전까지만 1, 그다음 0으로 */
+#define TEST_ANIMALS 0
+
 /* 레벨별 물고기 길이. render.c의 모양 표와 반드시 같아야 함
  * Lv1 ><>  Lv2 ><o>  Lv3 ><))o>  Lv4 ><((((o> */
 int fish_len(int level)
@@ -24,7 +27,7 @@ int fish_len(int level)
     return len[level - 1];
 }
 
-/* 먹이 하나를 다른 먹이와 겹치지 않는 새 위치에 놓음 */
+/* 먹이 하나를 다른 먹이와 겹치지 않는 새 위치에 놓음 (김건호) */
 static void place_food(Game *g, Food *f, char type)
 {
     int old_x = f->x;
@@ -53,7 +56,7 @@ static void place_food(Game *g, Food *f, char type)
     }
 
     f->type = type;
-    /* 게임 틱으로 수명을 계산하므로 게임 일시정지 중에는 시간이 흐르지 않음 */
+    /* 게임 틱으로 수명을 계산하므로 게임이 멈추면 시간도 흐르지 않음 */
     f->expires_tick = g->tick + (FOOD_LIFETIME_SECONDS * 1000L / TICK_MS);
     f->alive = 1;
 }
@@ -74,11 +77,18 @@ void game_init(Game *g)
     p->y = MAP_H / 2;
     p->face = 1;                        /* 오른쪽을 보고 시작 */
     p->level = 1;
-    p->energy = MAX_ENERGY;
+    p->energy = ENERGY_MAX;             /* 에너지 가득 찬 상태로 시작 */
 
-    /* 일반 먹이와 보너스 먹이를 생성 */
+    /* 일반 먹이와 보너스 먹이 생성 (보너스 @ 1개) */
     for (int i = 0; i < INITIAL_FOOD_COUNT; i++)
         place_food(g, &g->foods[i], i == 0 ? '@' : '*');
+
+#if TEST_ANIMALS
+    /* 테스트용 동물 3마리 (spawner 완성되면 TEST_ANIMALS를 0으로) */
+    g->animals[0] = (Animal){ .x = 0,         .y = 3,  .dir =  1, .level = 1, .move_every = 4, .alive = 1 };
+    g->animals[1] = (Animal){ .x = MAP_W - 6, .y = 15, .dir = -1, .level = 3, .move_every = 3, .alive = 1 };
+    g->animals[2] = (Animal){ .x = 10,        .y = 6,  .dir =  1, .level = 1, .move_every = 6, .alive = 1 };
+#endif
 }
 
 /* 1인/2인 모드 설정: game_init 다음에 호출
@@ -98,13 +108,13 @@ void game_setup_players(Game *g, int n)
     p1->y = MAP_H / 2;
     p1->face = 1;
     p1->level = 1;
-    p1->energy = MAX_ENERGY;
+    p1->energy = ENERGY_MAX;
 
     p2->x = MAP_W - 5 - fish_len(1);
     p2->y = MAP_H / 2;
     p2->face = -1;
     p2->level = 1;
-    p2->energy = MAX_ENERGY;
+    p2->energy = ENERGY_MAX;
 }
 
 static int hits_wall(const Game *g, int x, int y, int len);
@@ -122,7 +132,7 @@ static void add_food(Game *g, char type)
 {
     for (int i = 0; i < MAX_FOODS; i++) {
         if (!g->foods[i].alive) {
-            place_food(g, &g->foods[i], type);
+            place_food_free(g, &g->foods[i], type);
             return;
         }
     }
@@ -273,18 +283,18 @@ static void eat_food(Game *g, Player *p)
             add_score(p, 1);
             energy_eat(p, ENERGY_FOOD_RECOVERY);
         }
-        place_food(g, f, f->type);          /* 다른 곳에 다시 생성 */
+        place_food_free(g, f, f->type);     /* 벽이 없는 다른 곳에 다시 생성 */
     }
 }
 
+/* 먹히지 않고 수명이 다 된 먹이를 다른 곳으로 옮김 (김건호) */
 static void expire_foods(Game *g)
 {
     for (int i = 0; i < MAX_FOODS; i++) {
         Food *f = &g->foods[i];
-        /* 만료된 먹이를 다른 곳에 놓고, place_food에서 수명도 다시 설정 */
         if (f->alive && g->tick >= f->expires_tick)
-            place_food(g, f, f->type);
-   }
+            place_food_free(g, f, f->type);   /* 벽 위에는 놓지 않음 */
+    }
 }
 
 /* 적 동물 한 마리를 움직이고, 화면 밖으로 완전히 나가면 없앰 */
@@ -369,9 +379,6 @@ void game_update(Game *g)
     if (g->game_over)
         return;
     g->tick++;
-    energy_update(g);
-    if (g->game_over)
-        return;
     expire_foods(g);
 
     for (int i = 0; i < g->players; i++) {
@@ -408,4 +415,8 @@ void game_update(Game *g)
 
     if (g->players == 2 && !g->game_over)
         check_players(g);
+
+    /* 먹이와 충돌 처리를 마친 뒤 틱당 한 번 에너지를 감소 */
+    if (!g->game_over)
+        energy_update(g);
 }
