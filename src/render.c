@@ -43,6 +43,9 @@ static void write_all(const char *s, size_t n)
 #define C_P1      1
 #define C_P2      2
 #define C_MAP     3
+#define C_WARN    4         /* 복어 부풀기: 노랑 칸 */
+#define C_DANGER  5         /* 복어 터지기 직전: 빨강 칸 */
+#define C_SPIKE   6         /* 가시: 빨간 글자 */
 
 static void color_code(char *buf, size_t n, int c, int bg)
 {
@@ -50,6 +53,14 @@ static void color_code(char *buf, size_t n, int c, int bg)
         snprintf(buf, n, "\033[0;1;97;48;5;25m");
     else if (c == C_P2)
         snprintf(buf, n, "\033[0;1;97;48;5;160m");
+    else if (c == C_WARN)
+        snprintf(buf, n, "\033[0;1;30;48;5;220m");
+    else if (c == C_DANGER)
+        snprintf(buf, n, "\033[0;1;97;48;5;196m");
+    else if (c == C_SPIKE && bg > 0)
+        snprintf(buf, n, "\033[0;1;31;48;5;%dm", bg);
+    else if (c == C_SPIKE)
+        snprintf(buf, n, "\033[0;1;31m");
     else if (c == C_MAP && bg > 0)
         snprintf(buf, n, "\033[0;30;48;5;%dm", bg);   /* 맵 배경색 + 검은 글자 */
     else
@@ -233,6 +244,28 @@ void render(const Game *g)
         const Animal *a = &g->animals[i];
         if (a->alive)
             put_text(grid, color, a->x, a->y, fish_shape(a->level, a->dir), C_MAP);
+    }
+
+    /* 3-2. 복어: 시간에 따라 모양과 색이 바뀜 (game.c의 PUFFER_* 와 같은 시간) */
+    for (int i = 0; i < MAX_PUFFERS; i++) {
+        const Puffer *f = &g->puffers[i];
+        if (!f->alive)
+            continue;
+        if (f->age < 60)
+            put_text(grid, color, f->x, f->y, "(o)", C_MAP);
+        else if (f->age < 100)
+            put_text(grid, color, f->x, f->y, "(O)", C_WARN);
+        else    /* 터지기 직전: 빨강과 노랑을 번갈아 보여서 깜빡임 */
+            put_text(grid, color, f->x, f->y, "(@)", (f->age / 3) % 2 ? C_DANGER : C_WARN);
+    }
+
+    /* 3-3. 가시: 날아가는 방향에 맞는 모양 */
+    for (int i = 0; i < MAX_SPIKES; i++) {
+        const Spike *k = &g->spikes[i];
+        if (!k->alive)
+            continue;
+        const char *ch = (k->dy == 0) ? "-" : (k->dx == 0) ? "|" : (k->dx == k->dy) ? "\\" : "/";
+        put_text(grid, color, k->x, k->y, ch, C_SPIKE);
     }
 
     /* 4. 플레이어 (동물보다 나중에 그려서 위에 보이게)

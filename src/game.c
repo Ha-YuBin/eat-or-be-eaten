@@ -14,6 +14,28 @@
 #define SLIDE_CELLS 3       /* 얼음 바다: 적이 한 번 미끄러질 때 칸 수 */
 #define SLIDE_CHANCE 10     /* 얼음 바다: 적이 움직일 때 미끄러질 확률(%) */
 
+/* 복어 (틱 단위, 1초 = 20틱) */
+#define PUFFER_FIRST   200  /* 첫 복어: 게임 시작 10초 뒤 */
+#define PUFFER_T2     1200  /* 60초가 지나면 최소 2단계 */
+#define PUFFER_T3     2400  /* 120초가 지나면 3단계 */
+#define PUFFER_SWELL    60  /* 3초: (o) -> (O) 노랑 */
+#define PUFFER_DANGER  100  /* 5초: (O) -> (@) 빨강 깜빡임 */
+#define PUFFER_BOOM    120  /* 6초: 터지면서 가시 8방향 발사 */
+#define PUFFER_LEN       3  /* 복어 모양 길이 "(o)" */
+#define PUFFER_SAFE     10  /* 플레이어와 최소 이 정도 떨어진 곳에 등장 */
+#define SPIKE_EVERY      2  /* 가시: 2틱(0.1초)마다 한 칸, 화면 끝까지 날아감 */
+
+#define PUFFER_STAGGER  20  /* 여러 마리가 나올 때 1초씩 차이를 두고 터지게 */
+
+/* 복어 단계별 (한 번에 나오는 마릿수, 등장 간격 틱)
+ * 단계는 "가장 높은 플레이어 레벨"과 "지난 시간" 중 더 높은 쪽
+ * 복어는 6초 만에 터지므로, 여러 마리를 "한 번에" 내보내야 동시에 보임 */
+static const int PUFFER_STAGE[3][2] = {
+    { 1, 400 },     /* 1단계: Lv1             -> 1마리씩, 20초마다 */
+    { 2, 300 },     /* 2단계: Lv2 또는 60초    -> 2마리씩, 15초마다 */
+    { 3, 200 },     /* 3단계: Lv3+ 또는 120초  -> 3마리씩, 10초마다 */
+};
+
 /* 임시 테스트용 동물: 친구의 spawner가 오기 전까지만 1, 그다음 0으로 */
 #define TEST_ANIMALS 0
 
@@ -79,6 +101,8 @@ void game_init(Game *g)
     p->level = 1;
     p->energy = ENERGY_MAX;             /* 에너지 가득 찬 상태로 시작 */
 
+    g->next_puffer = PUFFER_FIRST;      /* 첫 복어 등장 시각 */
+
     /* 일반 먹이와 보너스 먹이 생성 (보너스 @ 1개) */
     for (int i = 0; i < INITIAL_FOOD_COUNT; i++)
         place_food(g, &g->foods[i], i == 0 ? '@' : '*');
@@ -118,6 +142,7 @@ void game_setup_players(Game *g, int n)
 }
 
 static int hits_wall(const Game *g, int x, int y, int len);
+static void kill_player(Game *g, int idx);
 
 /* 먹이를 벽이 없는 랜덤 위치에 놓음 */
 static void place_food_free(Game *g, Food *f, char type)
@@ -340,9 +365,150 @@ static void check_animals(Game *g, int idx)
             a->alive = 0;
             a->slide_left = 0;
         } else {
-            g->game_over = 1;               /* 같거나 강한 동물: 사망 */
-            if (g->players == 2)
-                g->winner = (idx == 0) ? 2 : 1;   /* 2인용: 죽은 사람의 상대가 승리 */
+            kill_player(g, idx);            /* 같거나 강한 동물: 사망 */
+            return;
+        }
+    }
+}
+
+/* 플레이어 idx가 죽음: 게임 오버, 2인용이면 상대가 승리 */
+static void kill_player(Game *g, int idx)
+{
+    g->game_over = 1;
+    if (g->players == 2)
+        g->winner = (idx == 0) ? 2 : 1;
+}
+
+/* 절댓값 */
+static int iabs(int v) { return v < 0 ? -v : v; }
+
+/* 지금 복어 단계(0~2): 가장 높은 플레이어 레벨과 지난 시간 중 더 높은 쪽 */
+static int puffer_stage(const Game *g)
+{
+    int top = g->p[0].level;
+    if (g->players == 2 && g->p[1].level > top)
+        top = g->p[1].level;            /* 2인용: 더 높은 사람 기준 */
+
+    int by_level = (top >= 3) ? 2 : (top == 2) ? 1 : 0;
+    int by_time  = (g->tick >= PUFFER_T3) ? 2 : (g->tick >= PUFFER_T2) ? 1 : 0;
+    return by_level > by_time ? by_level : by_time;
+}
+
+/* 복어 등장: 플레이어와 충분히 떨어지고, 벽과 다른 복어가 없는 곳을 찾음
+ * 성공하면 1, 자리를 못 찾으면 0 */
+static int spawn_puffer(Game *g, Puffer *slot)
+{
+    for (int tries = 0; tries < 100; tries++) {
+        int x = 1 + rand() % (MAP_W - PUFFER_LEN - 2);
+        int y = 1 + rand() % (MAP_H - 2);
+
+        int ok = !hits_wall(g, x, y, PUFFER_LEN);
+        for (int i = 0; i < g->players && ok; i++) {
+            /* 세로 한 칸은 가로 두 칸 정도로 보이므로 세로 거리에 2를 곱함 */
+            int dist = iabs(g->p[i].x - x) + iabs(g->p[i].y - y) * 2;
+            if (dist < PUFFER_SAFE)
+                ok = 0;
+        }
+        for (int i = 0; i < MAX_PUFFERS && ok; i++) {
+            const Puffer *o = &g->puffers[i];
+            if (o->alive && o->y == y && iabs(o->x - x) < PUFFER_LEN + 2)
+                ok = 0;                 /* 다른 복어와 겹치지 않게 */
+        }
+        if (ok) {
+            *slot = (Puffer){ .x = x, .y = y, .age = 0, .alive = 1 };
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* 복어가 터짐: 가운데에서 8방향으로 가시 발사 (빈 가시 칸을 찾아 씀) */
+static void explode_puffer(Game *g, Puffer *f)
+{
+    static const int dirs[8][2] = {
+        { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 },      /* 좌우, 위아래 */
+        { 1, 1 }, { -1, -1 }, { 1, -1 }, { -1, 1 }     /* 대각선 */
+    };
+    int cx = f->x + PUFFER_LEN / 2;                    /* 복어 몸 가운데 */
+    int cy = f->y;
+    int d = 0;
+
+    for (int i = 0; i < MAX_SPIKES && d < 8; i++) {
+        if (g->spikes[i].alive)
+            continue;
+        g->spikes[i] = (Spike){ .x = cx, .y = cy, .dx = dirs[d][0], .dy = dirs[d][1],
+                                .dist = 0, .alive = 1 };
+        d++;
+    }
+    f->alive = 0;
+}
+
+/* 복어들과 가시를 한 틱만큼 진행 */
+static void update_puffer(Game *g)
+{
+    int stage = puffer_stage(g);
+    int max   = PUFFER_STAGE[stage][0];
+    int every = PUFFER_STAGE[stage][1];
+
+    /* 1. 등장: 시간이 되면 단계별 마릿수만큼 한꺼번에 등장
+     *    두 번째, 세 번째 복어는 age를 음수로 시작해서 1초씩 늦게 터짐 */
+    if (g->tick >= g->next_puffer) {
+        int made = 0;
+        for (int i = 0; i < MAX_PUFFERS && made < max; i++) {
+            Puffer *slot = &g->puffers[i];
+            if (slot->alive)
+                continue;
+            if (spawn_puffer(g, slot)) {
+                slot->age = -made * PUFFER_STAGGER;
+                made++;
+            }
+        }
+        /* 하나도 못 놓았으면 1초 뒤 다시 시도, 아니면 다음 등장 예약 */
+        g->next_puffer = g->tick + (made > 0 ? every : 20);
+    }
+
+    /* 2. 부풀기: 각자 등장한 시각부터 6초가 되면 터짐 */
+    for (int i = 0; i < MAX_PUFFERS; i++) {
+        Puffer *f = &g->puffers[i];
+        if (f->alive && ++f->age >= PUFFER_BOOM)
+            explode_puffer(g, f);
+    }
+
+    /* 3. 가시 이동: 화면 밖으로 나가면 사라짐 */
+    if (g->tick % SPIKE_EVERY != 0)
+        return;
+    for (int i = 0; i < MAX_SPIKES; i++) {
+        Spike *k = &g->spikes[i];
+        if (!k->alive)
+            continue;
+        k->x += k->dx;
+        k->y += k->dy;
+        k->dist++;
+        if (k->x < 0 || k->x >= MAP_W || k->y < 0 || k->y >= MAP_H)
+            k->alive = 0;
+    }
+}
+
+/* 플레이어가 복어 몸이나 가시에 닿았는지 확인 (닿으면 무조건 사망) */
+static void check_puffer(Game *g, int idx)
+{
+    Player *p = &g->p[idx];
+    int plen = fish_len(p->level);
+
+    /* 복어 몸: 같은 줄이고 가로 범위가 겹치면 */
+    for (int i = 0; i < MAX_PUFFERS; i++) {
+        const Puffer *f = &g->puffers[i];
+        if (f->alive && f->y == p->y && p->x < f->x + PUFFER_LEN && f->x < p->x + plen) {
+            kill_player(g, idx);
+            return;
+        }
+    }
+
+    /* 가시: 가시 한 칸이 물고기 몸 범위 안에 있으면 */
+    for (int i = 0; i < MAX_SPIKES; i++) {
+        const Spike *k = &g->spikes[i];
+        if (k->alive && k->y == p->y && k->x >= p->x && k->x < p->x + plen) {
+            kill_player(g, idx);
             return;
         }
     }
@@ -407,11 +573,14 @@ void game_update(Game *g)
         for (int i = 0; i < MAX_ANIMALS; i++)
             if (g->animals[i].alive)
                 move_animal(g, &g->animals[i]);
+        update_puffer(g);               /* 복어도 얼음 정지 중에는 멈춤 */
     }
 
-    /* 동물이 움직인 뒤에 충돌 확인 (플레이어가 가만히 있어도 부딪힐 수 있음) */
+    /* 적이 움직인 뒤에 충돌 확인 (플레이어가 가만히 있어도 부딪힐 수 있음) */
     for (int i = 0; i < g->players && !g->game_over; i++)
         check_animals(g, i);
+    for (int i = 0; i < g->players && !g->game_over; i++)
+        check_puffer(g, i);
 
     if (g->players == 2 && !g->game_over)
         check_players(g);

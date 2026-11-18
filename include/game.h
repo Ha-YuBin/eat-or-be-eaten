@@ -18,16 +18,17 @@
 
 #define ANIMAL_SPAWN_INTERVAL_MS 600 /* 물고기 생성 시도 간격 */
 #define ANIMAL_STAGE_SECONDS 30      /* 난이도 단계가 바뀌는 시간 */
-#define ANIMAL_MIN_GAP 1              /* 같은 줄에서 물고기 사이에 비워둘 칸 수 */
+#define ANIMAL_MIN_GAP 1             /* 같은 줄에서 물고기 사이에 비워둘 칸 수 */
 
-#define ENERGY_MAX 100                /* 에너지 최대값 */
+#define ENERGY_MAX 100                 /* 에너지 최대값 */
 #define ENERGY_DRAIN_INTERVAL_TICKS 20 /* 에너지를 1초마다 감소 */
 #define ENERGY_DRAIN_PER_LEVEL 1       /* 현재 레벨을 곱할 초당 에너지 감소량 */
 #define ENERGY_FOOD_RECOVERY 10        /* 일반 먹이 및 얼음 아이템 회복량 */
 #define ENERGY_BONUS_RECOVERY 20       /* 보너스 먹이 회복량 */
 #define ENERGY_FISH_RECOVERY 15        /* 약한 물고기를 먹었을 때 회복량 */
 
-#define MAX_SPIKES 8
+#define MAX_PUFFERS 3       /* 화면에 동시에 있을 수 있는 복어 수 */
+#define MAX_SPIKES 24       /* 복어 1마리당 가시 8개 x 3마리 */
 
 /* 방향키 코드 (일반 키는 'w','a','s','d','q' 그대로) */
 #define K_UP    1001
@@ -92,7 +93,7 @@ typedef struct {
     int wall_x[MAX_WALLS], wall_y[MAX_WALLS];   /* 오염된 바다: 쓰레기 벽 # */
     int n_walls;
     int frozen_ticks;       /* 얼음 바다: F 먹으면 적이 멈추는 남은 틱 */
-    Puffer puffer;          /* 복어 (화면에 최대 1마리) */
+    Puffer puffers[MAX_PUFFERS];  /* 복어 (단계에 따라 1~3마리) */
     Spike spikes[MAX_SPIKES];
     long next_puffer;       /* 다음 복어가 나올 틱 */
     int game_over;
@@ -111,8 +112,9 @@ int  read_key(void);        /* 키 없으면 -1 */
 extern volatile sig_atomic_t tick_flag;
 void timer_start(int ms);
 
-/* input.c (김건호) */
-void input_start(Game *g);  /* 입력 스레드 시작 */
+/* input.c (하유빈) */
+void input_start(void);     /* 입력 스레드 시작 (프로그램 시작 시 한 번) */
+int  input_get(void);       /* 키 대기열에서 하나 꺼내기, 없으면 -1 */
 
 /* spawner.c (김건호) */
 void spawner_start(Game *g);  /* 동물 생성 스레드 시작 */
