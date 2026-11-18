@@ -13,7 +13,7 @@
 #define BOOST_TICKS 60      /* @ 부스트 시간: 60틱 = 3초 */
 
 /* 임시 테스트용 동물: 친구의 spawner가 오기 전까지만 1, 그다음 0으로 */
-#define TEST_ANIMALS 1
+#define TEST_ANIMALS 0
 
 /* 레벨별 물고기 길이. render.c의 모양 표와 반드시 같아야 함
  * Lv1 ><>  Lv2 ><o>  Lv3 ><))o>  Lv4 ><((((o> */

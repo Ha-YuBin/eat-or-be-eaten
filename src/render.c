@@ -37,11 +37,11 @@ static void write_all(const char *s, size_t n)
 }
 
 /* 글자 색 번호: 0 기본, 1 P1(노랑), 2 P2(분홍) */
-static const char *COLOR_CODE[] = { "\033[0m", "\033[1;34m", "\033[1;31m" };
+static const char *COLOR_CODE[] = { "\033[0m", "\033[1;33m", "\033[1;35m" };
 
 /* 맵 안쪽 좌표(x, y)에 문자열을 놓음. 맵 밖으로 나간 글자는 안 그림
  * (동물이 화면 가장자리에서 반쯤 걸쳐 있을 때 필요)
- * c: 그 글자들의 색 번호 */
+ * color: 그 글자들의 색 번호 */
 static void put_text(char grid[SCR_H][SCR_W], char color[SCR_H][SCR_W],
                      int x, int y, const char *s, int c)
 {
@@ -145,8 +145,8 @@ void render(const Game *g)
     if (g->players == 2) {
         const Player *p2 = &g->p[1];
         len += (size_t)snprintf(out + len, sizeof(out) - len,
-                                " \033[1;34mP1 Lv%d Score %d %s\033[0m  |  "
-                                "\033[1;31mP2 Lv%d Score %d %s\033[0m   [Q] quit\033[K",
+                                " \033[1;33mP1 Lv%d Score %d %s\033[0m  |  "
+                                "\033[1;35mP2 Lv%d Score %d %s\033[0m   [Q] quit\033[K",
                                 p1->level, p1->score, p1->boost_ticks > 0 ? "BOOST!" : "      ",
                                 p2->level, p2->score, p2->boost_ticks > 0 ? "BOOST!" : "      ");
     } else {
@@ -156,5 +156,41 @@ void render(const Game *g)
     }
 
     /* 8. 한 번에 출력 */
+    write_all(out, len);
+}
+
+/* 메인 메뉴 그리기 (sel: 지금 선택된 항목 0~3)
+ * 게임 화면과 똑같이 버퍼에 모아서 write() 한 번으로 출력 */
+void render_menu(int sel)
+{
+    static const char *items[] = { "1. Single Play", "2. 2P Battle", "3. Leaderboard", "4. Quit" };
+    char out[2048];
+    size_t len = 0;
+
+    len += (size_t)snprintf(out + len, sizeof(out) - len,
+        "\033[H\033[K\r\n\033[K\r\n"
+        "        +----------------------------------+\033[K\r\n"
+        "        |                                  |\033[K\r\n"
+        "        |         EAT  OR  BE  EATEN       |\033[K\r\n"
+        "        |   ><>  ><o>  ><))o>  ><((((o>    |\033[K\r\n"
+        "        |                                  |\033[K\r\n");
+
+    for (int i = 0; i < 4; i++) {
+        /* 선택된 항목은 파란색 + 화살표 */
+        if (i == sel)
+            len += (size_t)snprintf(out + len, sizeof(out) - len,
+                "        |      \033[1;34m> %-18s\033[0m        |\033[K\r\n", items[i]);
+        else
+            len += (size_t)snprintf(out + len, sizeof(out) - len,
+                "        |        %-18s        |\033[K\r\n", items[i]);
+    }
+
+    len += (size_t)snprintf(out + len, sizeof(out) - len,
+        "        |                                  |\033[K\r\n"
+        "        +----------------------------------+\033[K\r\n"
+        "\033[K\r\n"
+        "          W/S or Up/Down : move   Enter : select\033[K\r\n"
+        "          (number keys 1~4 also work)\033[K");
+
     write_all(out, len);
 }

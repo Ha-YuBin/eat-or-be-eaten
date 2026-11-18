@@ -7,7 +7,7 @@
 #include "game.h"
 
 static pthread_t spawner_thread;
-static int spawner_running = 0;
+static volatile int spawner_running = 0;   /* 0이 되면 스레드가 끝남 */
 
 void* spawner_thread_func(void *arg) {
     Game *g = (Game*)arg;
@@ -46,7 +46,9 @@ void* spawner_thread_func(void *arg) {
 
         /* 1: 오른쪽으로 이동(왼쪽 밖에서 출발), -1: 왼쪽으로 이동(오른쪽 밖에서 출발) */
         int dir = (rand() % 2 == 0) ? 1 : -1;
-        int spawn_x = (dir == 1) ? 1 : (MAP_W - 5);
+        /* 화면 밖에서 시작해서 헤엄쳐 들어오게 (화면 안에서 갑자기 생기면
+         * 플레이어 위에 생겨서 바로 죽을 수 있음) */
+        int spawn_x = (dir == 1) ? -fish_len(animal_level) : MAP_W;
         int spawn_y = (rand() % (MAP_H - 2)) + 1;
 
         /* 공유 자원(g->animals) 수정 전 Mutex Lock */
@@ -73,4 +75,13 @@ void* spawner_thread_func(void *arg) {
 void spawner_start(Game *g) {
     spawner_running = 1;
     pthread_create(&spawner_thread, NULL, spawner_thread_func, g);
+}
+
+/* 스레드를 끝내고, 완전히 끝날 때까지 기다림 (pthread_join)
+ * Game 구조체가 사라지기 전에 반드시 호출해야 함 */
+void spawner_stop(void) {
+    if (!spawner_running)
+        return;
+    spawner_running = 0;
+    pthread_join(spawner_thread, NULL);
 }

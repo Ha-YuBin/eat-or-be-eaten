@@ -66,6 +66,7 @@ void input_start(Game *g);  /* 입력 스레드 시작 */
 
 /* spawner.c (김건호) */
 void spawner_start(Game *g);  /* 동물 생성 스레드 시작 */
+void spawner_stop(void);      /* 동물 생성 스레드 끝내기 (끝날 때까지 기다림) */
 
 /* leaderboard.c (김건호) */
 void leaderboard_add(const char *name, int score);
@@ -80,5 +81,6 @@ int  fish_len(int level);   /* 레벨별 물고기 길이 */
 
 /* render.c (하유빈) */
 void render(const Game *g);
+void render_menu(int sel);  /* 메인 메뉴 그리기 (sel: 선택된 항목 0~3) */
 
 #endif
