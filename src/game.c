@@ -74,6 +74,7 @@ void game_init(Game *g)
     p->y = MAP_H / 2;
     p->face = 1;                        /* 오른쪽을 보고 시작 */
     p->level = 1;
+    p->energy = MAX_ENERGY;
 
     /* 일반 먹이와 보너스 먹이를 생성 */
     for (int i = 0; i < INITIAL_FOOD_COUNT; i++)
@@ -97,11 +98,13 @@ void game_setup_players(Game *g, int n)
     p1->y = MAP_H / 2;
     p1->face = 1;
     p1->level = 1;
+    p1->energy = MAX_ENERGY;
 
     p2->x = MAP_W - 5 - fish_len(1);
     p2->y = MAP_H / 2;
     p2->face = -1;
     p2->level = 1;
+    p2->energy = MAX_ENERGY;
 }
 
 static int hits_wall(const Game *g, int x, int y, int len);
@@ -110,7 +113,7 @@ static int hits_wall(const Game *g, int x, int y, int len);
 static void place_food_free(Game *g, Food *f, char type)
 {
     do {
-        place_food(f, type);
+        place_food(g, f, type);
     } while (hits_wall(g, f->x, f->y, 1));
 }
 
@@ -119,7 +122,7 @@ static void add_food(Game *g, char type)
 {
     for (int i = 0; i < MAX_FOODS; i++) {
         if (!g->foods[i].alive) {
-            place_food(&g->foods[i], type);
+            place_food(g, &g->foods[i], type);
             return;
         }
     }
@@ -259,17 +262,17 @@ static void eat_food(Game *g, Player *p)
 
         if (f->type == '@') {
             add_score(p, 3);
+            energy_eat(p, ENERGY_BONUS_RECOVERY);
             p->boost_ticks = BOOST_TICKS;   /* 3초 동안 빨라짐 */
         } else if (f->type == 'x') {
             add_score(p, -2);               /* 오염된 바다: 독 먹이 */
         } else if (f->type == 'F') {
+            energy_eat(p, ENERGY_FOOD_RECOVERY);
             g->frozen_ticks = FREEZE_TICKS; /* 얼음 바다: 2초 동안 적 정지 */
         } else {
             add_score(p, 1);
+            energy_eat(p, ENERGY_FOOD_RECOVERY);
         }
-<<<<<<< HEAD
-        place_food_free(g, f, f->type);     /* 벽이 없는 다른 곳에 다시 생성 */
-=======
         place_food(g, f, f->type);          /* 다른 곳에 다시 생성 */
     }
 }
@@ -281,8 +284,7 @@ static void expire_foods(Game *g)
         /* 만료된 먹이를 다른 곳에 놓고, place_food에서 수명도 다시 설정 */
         if (f->alive && g->tick >= f->expires_tick)
             place_food(g, f, f->type);
->>>>>>> f31241e (feat(spawner,game): restrict animal spawns by time/level and add food respawn logic)
-    }
+   }
 }
 
 /* 적 동물 한 마리를 움직이고, 화면 밖으로 완전히 나가면 없앰 */
@@ -324,6 +326,7 @@ static void check_animals(Game *g, int idx)
 
         if (a->level < p->level) {
             add_score(p, a->level * 2);     /* 약한 동물: 먹고 레벨×2점 */
+            energy_eat(p, ENERGY_FISH_RECOVERY);
             a->alive = 0;
             a->slide_left = 0;
         } else {
@@ -366,6 +369,9 @@ void game_update(Game *g)
     if (g->game_over)
         return;
     g->tick++;
+    energy_update(g);
+    if (g->game_over)
+        return;
     expire_foods(g);
 
     for (int i = 0; i < g->players; i++) {

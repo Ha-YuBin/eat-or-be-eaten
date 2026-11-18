@@ -43,6 +43,15 @@ static void write_all(const char *s, size_t n)
 #define C_P1      1
 #define C_P2      2
 #define C_MAP     3
+#define ENERGY_BAR_WIDTH 10
+
+static void make_energy_bar(int energy, char bar[ENERGY_BAR_WIDTH + 1])
+{
+    int filled = energy * ENERGY_BAR_WIDTH / MAX_ENERGY;
+    for (int i = 0; i < ENERGY_BAR_WIDTH; i++)
+        bar[i] = i < filled ? '#' : '-';
+    bar[ENERGY_BAR_WIDTH] = '\0';
+}
 
 static void color_code(char *buf, size_t n, int c, int bg)
 {
@@ -127,7 +136,9 @@ void render(const Game *g)
     /* 5. 게임 오버면 가운데에 안내 문구 (2인용은 승자 표시) */
     if (g->game_over) {
         char msg[64];
-        if (g->players == 2)
+        if (g->players == 2 && g->winner == 0)
+            snprintf(msg, sizeof(msg), " DRAW!  [Q] menu ");
+        else if (g->players == 2)
             snprintf(msg, sizeof(msg), " P%d WIN!  [Q] menu ", g->winner);
         else
             snprintf(msg, sizeof(msg), " GAME OVER  Score %d  [Q] menu ", g->p[0].score);
@@ -166,20 +177,31 @@ void render(const Game *g)
 
     /* 7. 점수판 한 줄 (부스트 중이면 BOOST 표시, 끝의 \033[K = 줄 나머지 지우기) */
     const Player *p1 = &g->p[0];
+    char p1_energy_bar[ENERGY_BAR_WIDTH + 1];
+    make_energy_bar(p1->energy, p1_energy_bar);
     const char *freeze = g->frozen_ticks > 0 ? " FREEZE!" : "";
     if (g->players == 2) {
         const Player *p2 = &g->p[1];
+        char p2_energy_bar[ENERGY_BAR_WIDTH + 1];
+        make_energy_bar(p2->energy, p2_energy_bar);
         len += (size_t)snprintf(out + len, sizeof(out) - len,
                                 " \033[1;97;48;5;25m P1 \033[0m Lv%d Score %d %s | "
                                 "\033[1;97;48;5;160m P2 \033[0m Lv%d Score %d %s | %s%s  [Q] menu\033[K",
                                 p1->level, p1->score, p1->boost_ticks > 0 ? "BOOST!" : "      ",
                                 p2->level, p2->score, p2->boost_ticks > 0 ? "BOOST!" : "      ",
                                 g->stage.name, freeze);
+        len += (size_t)snprintf(out + len, sizeof(out) - len,
+                                "\r\n Energy P1 [%s] %3d/%d | P2 [%s] %3d/%d\033[K",
+                                p1_energy_bar, p1->energy, MAX_ENERGY,
+                                p2_energy_bar, p2->energy, MAX_ENERGY);
     } else {
         len += (size_t)snprintf(out + len, sizeof(out) - len,
                                 " \033[1;97;48;5;25m P1 \033[0m Lv%d  Score %d  %s  | %s%s   [WASD] move  [Q] menu\033[K",
                                 p1->level, p1->score, p1->boost_ticks > 0 ? "BOOST!" : "      ",
                                 g->stage.name, freeze);
+        len += (size_t)snprintf(out + len, sizeof(out) - len,
+                                "\r\n Energy P1 [%s] %3d/%d\033[K",
+                                p1_energy_bar, p1->energy, MAX_ENERGY);
     }
 
     /* 8. 한 번에 출력 */
