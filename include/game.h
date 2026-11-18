@@ -8,10 +8,21 @@
 #define MAP_H 20
 #define TICK_MS 50          /* 0.05초 */
 
+<<<<<<< HEAD
 #define MAX_FOODS 10
 #define MAX_ANIMALS 30
 #define MAX_WALLS 8
 #define MAX_STAGES 8
+=======
+#define MAX_FOODS 11
+#define MAX_ANIMALS 40
+#define INITIAL_FOOD_COUNT 7       /* 게임 시작 시 화면에 놓는 먹이 수 */
+#define FOOD_LIFETIME_SECONDS 12   /* 먹히지 않은 먹이가 재배치되기까지의 시간 */
+
+#define ANIMAL_SPAWN_INTERVAL_MS 600 /* 물고기 생성 시도 간격 */
+#define ANIMAL_STAGE_SECONDS 30      /* 난이도 단계가 바뀌는 시간 */
+#define ANIMAL_MIN_GAP 50             /* 같은 줄에서 물고기 사이에 비워둘 칸 수 */
+>>>>>>> f31241e (feat(spawner,game): restrict animal spawns by time/level and add food respawn logic)
 
 /* 방향키 코드 (일반 키는 'w','a','s','d','q' 그대로) */
 #define K_UP    1001
@@ -39,8 +50,13 @@ typedef struct {
 
 typedef struct {
     int x, y;
+<<<<<<< HEAD
     char type;              /* '*' +1점, '@' +3점 부스트, 'x' 독 -2점, 'F' 얼음(적 정지) */
     int life;               /* 남은 수명 (김건호: spawner에서 관리) */
+=======
+    char type;              /* '*' 일반 +1점, '@' 보너스 +3점 */
+    long expires_tick;      /* 이 틱에 도달하면 먹이를 새 위치로 재배치 */
+>>>>>>> f31241e (feat(spawner,game): restrict animal spawns by time/level and add food respawn logic)
     int alive;
 } Food;
 

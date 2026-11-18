@@ -9,14 +9,10 @@
 #define SWIM_CELLS_HOR 5    /* 키 한 번에 가로로 헤엄치는 칸 수 */
 #define SWIM_CELLS_VER 2    /* 키 한 번에 세로로 헤엄치는 칸 수 */
 
-#define NUM_FOODS   5       /* 화면에 있는 먹이 수 (*4개, @1개) */
 #define BOOST_TICKS 60      /* @ 부스트 시간: 60틱 = 3초 */
 #define FREEZE_TICKS 40     /* 얼음 바다 F 아이템: 40틱 = 2초 동안 적 정지 */
 #define SLIDE_CELLS 3       /* 얼음 바다: 적이 한 번 미끄러질 때 칸 수 */
 #define SLIDE_CHANCE 10     /* 얼음 바다: 적이 움직일 때 미끄러질 확률(%) */
-
-/* 임시 테스트용 동물: 친구의 spawner가 오기 전까지만 1, 그다음 0으로 */
-#define TEST_ANIMALS 0
 
 /* 레벨별 물고기 길이. render.c의 모양 표와 반드시 같아야 함
  * Lv1 ><>  Lv2 ><o>  Lv3 ><))o>  Lv4 ><((((o> */
@@ -28,12 +24,37 @@ int fish_len(int level)
     return len[level - 1];
 }
 
-/* 먹이 하나를 맵 안 랜덤 위치에 놓음 */
-static void place_food(Food *f, char type)
+/* 먹이 하나를 다른 먹이와 겹치지 않는 새 위치에 놓음 */
+static void place_food(Game *g, Food *f, char type)
 {
-    f->x = rand() % MAP_W;
-    f->y = rand() % MAP_H;
+    int old_x = f->x;
+    int old_y = f->y;
+    /* 시작점을 무작위로 정하고 맵 전체를 훑어 새 위치를 찾음 */
+    int start = rand() % (MAP_W * MAP_H);
+
+    for (int offset = 0; offset < MAP_W * MAP_H; offset++) {
+        int pos = (start + offset) % (MAP_W * MAP_H);
+        int x = pos % MAP_W;
+        int y = pos / MAP_W;
+        /* 직전 위치와 다른 먹이가 차지한 위치는 건너뜀 */
+        int occupied = (x == old_x && y == old_y);
+
+        for (int i = 0; i < MAX_FOODS && !occupied; i++) {
+            Food *other = &g->foods[i];
+            if (other != f && other->alive && other->x == x && other->y == y)
+                occupied = 1;
+        }
+
+        if (!occupied) {
+            f->x = x;
+            f->y = y;
+            break;
+        }
+    }
+
     f->type = type;
+    /* 게임 틱으로 수명을 계산하므로 게임 일시정지 중에는 시간이 흐르지 않음 */
+    f->expires_tick = g->tick + (FOOD_LIFETIME_SECONDS * 1000L / TICK_MS);
     f->alive = 1;
 }
 
@@ -54,16 +75,9 @@ void game_init(Game *g)
     p->face = 1;                        /* 오른쪽을 보고 시작 */
     p->level = 1;
 
-    /* 먹이 5개: 일반 * 4개, 보너스 @ 1개 */
-    for (int i = 0; i < NUM_FOODS; i++)
-        place_food(&g->foods[i], i == 0 ? '@' : '*');
-
-#if TEST_ANIMALS
-    /* 테스트용 동물 3마리 (spawner 완성되면 TEST_ANIMALS를 0으로) */
-    g->animals[0] = (Animal){ .x = 0,         .y = 3,  .dir =  1, .level = 1, .move_every = 4, .alive = 1 };
-    g->animals[1] = (Animal){ .x = MAP_W - 6, .y = 15, .dir = -1, .level = 3, .move_every = 3, .alive = 1 };
-    g->animals[2] = (Animal){ .x = 10,        .y = 6,  .dir =  1, .level = 1, .move_every = 6, .alive = 1 };
-#endif
+    /* 일반 먹이와 보너스 먹이를 생성 */
+    for (int i = 0; i < INITIAL_FOOD_COUNT; i++)
+        place_food(g, &g->foods[i], i == 0 ? '@' : '*');
 }
 
 /* 1인/2인 모드 설정: game_init 다음에 호출
@@ -253,7 +267,21 @@ static void eat_food(Game *g, Player *p)
         } else {
             add_score(p, 1);
         }
+<<<<<<< HEAD
         place_food_free(g, f, f->type);     /* 벽이 없는 다른 곳에 다시 생성 */
+=======
+        place_food(g, f, f->type);          /* 다른 곳에 다시 생성 */
+    }
+}
+
+static void expire_foods(Game *g)
+{
+    for (int i = 0; i < MAX_FOODS; i++) {
+        Food *f = &g->foods[i];
+        /* 만료된 먹이를 다른 곳에 놓고, place_food에서 수명도 다시 설정 */
+        if (f->alive && g->tick >= f->expires_tick)
+            place_food(g, f, f->type);
+>>>>>>> f31241e (feat(spawner,game): restrict animal spawns by time/level and add food respawn logic)
     }
 }
 
@@ -338,6 +366,7 @@ void game_update(Game *g)
     if (g->game_over)
         return;
     g->tick++;
+    expire_foods(g);
 
     for (int i = 0; i < g->players; i++) {
         Player *p = &g->p[i];
