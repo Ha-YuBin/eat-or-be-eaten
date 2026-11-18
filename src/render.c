@@ -87,6 +87,110 @@ static void energy_bar(char *buf, int energy)
     buf[cells + 2] = '\0';
 }
 
+static size_t append_spaces(char *out, size_t len, int count)
+{
+    while (count-- > 0)
+        out[len++] = ' ';
+    return len;
+}
+
+static size_t append_panel_row(char *out, size_t len, const char *text,
+                               int selected, int title, int has_swatch, int bg)
+{
+    int text_width = (int)strlen(text);
+    int prefix_width = selected ? 2 : 0;
+    int swatch_width = has_swatch ? 3 : 0;
+    int visible_width = text_width + prefix_width + swatch_width;
+
+    if (visible_width > MAP_W) {
+        text_width -= visible_width - MAP_W;
+        if (text_width < 0)
+            text_width = 0;
+        visible_width = MAP_W;
+    }
+
+    int left = (MAP_W - visible_width) / 2;
+    int right = MAP_W - visible_width - left;
+    out[len++] = '|';
+    len = append_spaces(out, len, left);
+
+    if (title)
+        len += (size_t)snprintf(out + len, 32, "\033[1;36m");
+    else if (selected)
+        len += (size_t)snprintf(out + len, 32, "\033[1;34m> ");
+
+    memcpy(out + len, text, (size_t)text_width);
+    len += (size_t)text_width;
+
+    if (title || selected)
+        len += (size_t)snprintf(out + len, 32, "\033[0m");
+
+    if (has_swatch) {
+        out[len++] = ' ';
+        if (bg > 0)
+            len += (size_t)snprintf(out + len, 32, "\033[48;5;%dm  \033[0m", bg);
+        else {
+            out[len++] = ' ';
+            out[len++] = ' ';
+        }
+    }
+
+    len = append_spaces(out, len, right);
+    out[len++] = '|';
+    out[len++] = '\r';
+    out[len++] = '\n';
+    return len;
+}
+
+static size_t append_panel_footer(char *out, size_t len, const char *text, int newline)
+{
+    int text_width = (int)strlen(text);
+    int left = (SCR_W - text_width) / 2;
+    len = append_spaces(out, len, left);
+    memcpy(out + len, text, (size_t)text_width);
+    len += (size_t)text_width;
+    len += (size_t)snprintf(out + len, 16, "\033[K%s", newline ? "\r\n" : "");
+    return len;
+}
+
+void render_panel(const char *title, const char *const *lines,
+                  const int *swatches, int line_count, int selected,
+                  const char *footer1, const char *footer2)
+{
+    char out[SCR_H * (SCR_W + 64) + 1024];
+    size_t len = 0;
+    int content_rows = line_count + 2;
+    int first_row = (MAP_H - content_rows) / 2;
+
+    len += (size_t)snprintf(out + len, sizeof(out) - len, "\033[H");
+    out[len++] = '+';
+    for (int x = 0; x < MAP_W; x++)
+        out[len++] = '-';
+    len += (size_t)snprintf(out + len, sizeof(out) - len, "+\r\n");
+
+    for (int y = 0; y < MAP_H; y++) {
+        int content_row = y - first_row;
+        if (content_row == 0) {
+            len = append_panel_row(out, len, title, 0, 1, 0, 0);
+        } else if (content_row >= 2 && content_row < content_rows) {
+            int i = content_row - 2;
+            len = append_panel_row(out, len, lines[i], i == selected, 0,
+                                   swatches != NULL, swatches ? swatches[i] : 0);
+        } else {
+            len = append_panel_row(out, len, "", 0, 0, 0, 0);
+        }
+    }
+
+    out[len++] = '+';
+    for (int x = 0; x < MAP_W; x++)
+        out[len++] = '-';
+    len += (size_t)snprintf(out + len, sizeof(out) - len, "+\r\n");
+
+    len = append_panel_footer(out, len, footer1, 1);
+    len = append_panel_footer(out, len, footer2, 0);
+    write_all(out, len);
+}
+
 void render(const Game *g)
 {
     static int first = 1;
@@ -210,82 +314,44 @@ void render(const Game *g)
     write_all(out, len);
 }
 
-/* 메인 메뉴 그리기 (sel: 지금 선택된 항목 0~3)
- * 게임 화면과 똑같이 버퍼에 모아서 write() 한 번으로 출력 */
+/* 게임 화면과 같은 프레임에 메인 메뉴를 중앙 배치 */
 void render_menu(int sel)
 {
-    static const char *items[] = { "1. Single Play", "2. 2P Battle", "3. Leaderboard", "4. Quit" };
-    char out[2048];
-    size_t len = 0;
-
-    len += (size_t)snprintf(out + len, sizeof(out) - len,
-        "\033[H\033[K\r\n\033[K\r\n"
-        "        +----------------------------------+\033[K\r\n"
-        "        |                                  |\033[K\r\n"
-        "        |         EAT  OR  BE  EATEN       |\033[K\r\n"
-        "        |   ><>  ><o>  ><))o>  ><((((o>    |\033[K\r\n"
-        "        |                                  |\033[K\r\n");
-
-    for (int i = 0; i < 4; i++) {
-        /* 선택된 항목은 파란색 + 화살표 */
-        if (i == sel)
-            len += (size_t)snprintf(out + len, sizeof(out) - len,
-                "        |      \033[1;34m> %-18s\033[0m        |\033[K\r\n", items[i]);
-        else
-            len += (size_t)snprintf(out + len, sizeof(out) - len,
-                "        |        %-18s        |\033[K\r\n", items[i]);
-    }
-
-    len += (size_t)snprintf(out + len, sizeof(out) - len,
-        "        |                                  |\033[K\r\n"
-        "        +----------------------------------+\033[K\r\n"
-        "\033[K\r\n"
-        "          W/S or Up/Down : move   Enter : select\033[K\r\n"
-        "          (number keys 1~4 also work)\033[K");
-
-    write_all(out, len);
+    static const char *lines[] = {
+        "><>  ><o>  ><))o>  ><((((o>",
+        "1. Single Play",
+        "2. 2P Battle",
+        "3. Leaderboard",
+        "4. Quit"
+    };
+    render_panel("EAT OR BE EATEN", lines, NULL,
+                 (int)(sizeof(lines) / sizeof(lines[0])), sel + 1,
+                 "W/S or arrows: move | Enter: select | 1-4: shortcut", "");
 }
 
-/* 맵 선택 화면 (list: 읽어온 맵들, n: 개수, sel: 선택된 번호) */
+/* 게임 화면과 같은 프레임에 맵 목록을 중앙 배치 */
 void render_stage_menu(const Stage *list, int n, int sel)
 {
-    char out[4096];
-    size_t len = 0;
+    char stage_lines[MAX_STAGES][48];
+    const char *lines[MAX_STAGES];
+    int swatches[MAX_STAGES];
 
-    len += (size_t)snprintf(out + len, sizeof(out) - len,
-        "\033[H\033[K\r\n\033[K\r\n"
-        "        +----------------------------------+\033[K\r\n"
-        "        |                                  |\033[K\r\n"
-        "        |           SELECT  STAGE          |\033[K\r\n"
-        "        |                                  |\033[K\r\n");
-
-    for (int i = 0; i < n; i++) {
-        /* 맵 이름 앞에 그 맵의 배경색을 작은 칸으로 보여줌 */
-        char swatch[48];
-        if (list[i].bg > 0)
-            snprintf(swatch, sizeof(swatch), "\033[48;5;%dm  \033[0m", list[i].bg);
-        else
-            snprintf(swatch, sizeof(swatch), "  ");
-
-        if (i == sel)
-            len += (size_t)snprintf(out + len, sizeof(out) - len,
-                "        |   \033[1;34m> %d. %-20.20s\033[0m %s   |\033[K\r\n",
-                i + 1, list[i].name, swatch);
-        else
-            len += (size_t)snprintf(out + len, sizeof(out) - len,
-                "        |     %d. %-20.20s %s   |\033[K\r\n",
-                i + 1, list[i].name, swatch);
+    if (n > MAX_STAGES)
+        n = MAX_STAGES;
+    if (n == 0) {
+        snprintf(stage_lines[0], sizeof(stage_lines[0]), "No stage files in stages/");
+        lines[0] = stage_lines[0];
+        swatches[0] = 0;
+        n = 1;
+        sel = -1;
+    } else {
+        for (int i = 0; i < n; i++) {
+            snprintf(stage_lines[i], sizeof(stage_lines[i]), "%d. %s", i + 1, list[i].name);
+            lines[i] = stage_lines[i];
+            swatches[i] = list[i].bg;
+        }
     }
-    if (n == 0)
-        len += (size_t)snprintf(out + len, sizeof(out) - len,
-            "        |   No stage files in stages/      |\033[K\r\n");
 
-    len += (size_t)snprintf(out + len, sizeof(out) - len,
-        "        |                                  |\033[K\r\n"
-        "        +----------------------------------+\033[K\r\n"
-        "\033[K\r\n"
-        "          W/S or Up/Down : move   Enter : select\033[K\r\n"
-        "          Q : back to menu\033[K\r\n\033[K\r\n\033[K\r\n\033[K");
-
-    write_all(out, len);
+    render_panel("SELECT STAGE", lines, swatches, n, sel,
+                 "W/S or arrows: move | Enter or number: select", "Q: back to menu");
 }

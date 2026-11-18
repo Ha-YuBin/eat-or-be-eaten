@@ -141,5 +141,8 @@ int  stage_load_all(Stage *list, int max);  /* stages 폴더의 .txt 파일 읽�
 void render(const Game *g);
 void render_menu(int sel);  /* 메인 메뉴 그리기 (sel: 선택된 항목 0~3) */
 void render_stage_menu(const Stage *list, int n, int sel);  /* 맵 선택 화면 */
+void render_panel(const char *title, const char *const *lines,
+                  const int *swatches, int line_count, int selected,
+                  const char *footer1, const char *footer2);
 
 #endif

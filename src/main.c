@@ -1,5 +1,4 @@
 /* main.c - 메인 메뉴와 게임 흐름 */
-#include <stdio.h>
 #include <unistd.h>
 #include <pthread.h>
 #include "game.h"
@@ -112,8 +111,6 @@ static void show_leaderboard(void)
 {
     clear_screen();
     leaderboard_show();
-    printf("  Press any key to return to menu\n");
-    fflush(stdout);                     /* printf 내용을 바로 화면에 내보냄 */
 
     for (;;) {
         wait_tick();

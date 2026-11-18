@@ -53,20 +53,24 @@ void leaderboard_add(const char *name, int score) {
 }
 
 void leaderboard_show(void) {
+    char row_storage[MAX_ENTRIES + 1][64];
+    const char *rows[MAX_ENTRIES + 1];
+    int count = 0;
     int fd = open(FILE_NAME, O_RDONLY);
     if (fd < 0) {
-        printf("\n=== TOP 10 LEADERBOARD ===\n");
-        printf("등록된 기록이 없습니다.\n");
-        printf("==========================\n\n");
-        return;
+        snprintf(row_storage[count], sizeof(row_storage[count]), "No scores yet.");
+        rows[count++] = row_storage[0];
+    } else {
+        ScoreEntry entry;
+        while (count < MAX_ENTRIES && read(fd, &entry, sizeof(ScoreEntry)) > 0) {
+            snprintf(row_storage[count], sizeof(row_storage[count]),
+                     "%2d. %-12s %d pts", count + 1, entry.name, entry.score);
+            rows[count] = row_storage[count];
+            count++;
+        }
+        close(fd);
     }
 
-    ScoreEntry entry;
-    int rank = 1;
-    printf("\n=== TOP 10 LEADERBOARD ===\n");
-    while (rank <= MAX_ENTRIES && read(fd, &entry, sizeof(ScoreEntry)) > 0) {
-        printf("%2d위 | %-12s | %d점\n", rank++, entry.name, entry.score);
-    }
-    printf("==========================\n\n");
-    close(fd);
+    render_panel("TOP 10 LEADERBOARD", rows, NULL, count, -1,
+                 "Press any key to return to menu", "");
 }
