@@ -36,8 +36,25 @@ static void write_all(const char *s, size_t n)
     }
 }
 
-/* 글자 색 번호: 0 기본, 1 P1(노랑), 2 P2(분홍) */
-static const char *COLOR_CODE[] = { "\033[0m", "\033[1;33m", "\033[1;35m" };
+/* 색 번호: 0 기본(테두리), 1 P1, 2 P2, 3 맵 바탕(검은 글자)
+ * 플레이어는 글자색이 아니라 "칸"을 칠해서 어떤 맵에서도 잘 보이게 함
+ *   P1: 진한 파랑 바탕(25) + 흰 글자,  P2: 진한 빨강 바탕(160) + 흰 글자 */
+#define C_DEFAULT 0
+#define C_P1      1
+#define C_P2      2
+#define C_MAP     3
+
+static void color_code(char *buf, size_t n, int c, int bg)
+{
+    if (c == C_P1)
+        snprintf(buf, n, "\033[0;1;97;48;5;25m");
+    else if (c == C_P2)
+        snprintf(buf, n, "\033[0;1;97;48;5;160m");
+    else if (c == C_MAP && bg > 0)
+        snprintf(buf, n, "\033[0;30;48;5;%dm", bg);   /* 맵 배경색 + 검은 글자 */
+    else
+        snprintf(buf, n, "\033[0m");                  /* 테두리, 배경색 없는 맵 */
+}
 
 /* 맵 안쪽 좌표(x, y)에 문자열을 놓음. 맵 밖으로 나간 글자는 안 그림
  * (동물이 화면 가장자리에서 반쯤 걸쳐 있을 때 필요)
@@ -61,11 +78,11 @@ void render(const Game *g)
     char grid[SCR_H][SCR_W];
     char color[SCR_H][SCR_W];
     /* 색 코드가 들어가므로 넉넉하게 */
-    static char out[SCR_H * (SCR_W * 8 + 16) + 512];
+    static char out[SCR_H * (SCR_W * 24 + 32) + 1024];
+    int bg = g->stage.bg;
     size_t len = 0;
 
-    /* 1. 바탕과 테두리 (색은 전부 기본으로 시작) */
-    memset(color, 0, sizeof(color));
+    /* 1. 바탕과 테두리 */
     for (int y = 0; y < SCR_H; y++) {
         for (int x = 0; x < SCR_W; x++) {
             int top_bottom = (y == 0 || y == SCR_H - 1);
@@ -74,15 +91,21 @@ void render(const Game *g)
             else if (top_bottom)          grid[y][x] = '-';
             else if (left_right)          grid[y][x] = '|';
             else                          grid[y][x] = ' ';
+            /* 테두리는 기본색, 안쪽은 맵 배경색 */
+            color[y][x] = (top_bottom || left_right) ? C_DEFAULT : C_MAP;
         }
     }
+
+    /* 1-2. 오염된 바다: 쓰레기 벽 */
+    for (int i = 0; i < g->n_walls; i++)
+        put_text(grid, color, g->wall_x[i], g->wall_y[i], "#", C_MAP);
 
     /* 2. 먹이 */
     for (int i = 0; i < MAX_FOODS; i++) {
         const Food *f = &g->foods[i];
         if (f->alive) {
             char s[2] = { f->type, '\0' };
-            put_text(grid, color, f->x, f->y, s, 0);
+            put_text(grid, color, f->x, f->y, s, C_MAP);
         }
     }
 
@@ -90,14 +113,14 @@ void render(const Game *g)
     for (int i = 0; i < MAX_ANIMALS; i++) {
         const Animal *a = &g->animals[i];
         if (a->alive)
-            put_text(grid, color, a->x, a->y, fish_shape(a->level, a->dir), 0);
+            put_text(grid, color, a->x, a->y, fish_shape(a->level, a->dir), C_MAP);
     }
 
     /* 4. 플레이어 (동물보다 나중에 그려서 위에 보이게)
-     * 2인용일 때만 P1 노랑, P2 분홍으로 색 구분 */
+     * 1인용도 P1 색으로 칠해서 적 물고기와 구분 */
     for (int i = 0; i < g->players; i++) {
         const Player *p = &g->p[i];
-        int c = (g->players == 2) ? i + 1 : 0;
+        int c = i + 1;                  /* P1 = 1, P2 = 2 */
         put_text(grid, color, p->x, p->y, fish_shape(p->level, p->face), c);
     }
 
@@ -105,11 +128,11 @@ void render(const Game *g)
     if (g->game_over) {
         char msg[64];
         if (g->players == 2)
-            snprintf(msg, sizeof(msg), " P%d WIN!  [Q] quit ", g->winner);
+            snprintf(msg, sizeof(msg), " P%d WIN!  [Q] menu ", g->winner);
         else
-            snprintf(msg, sizeof(msg), " GAME OVER  Score %d  [Q] quit ", g->p[0].score);
+            snprintf(msg, sizeof(msg), " GAME OVER  Score %d  [Q] menu ", g->p[0].score);
         put_text(grid, color, (MAP_W - (int)strlen(msg)) / 2, MAP_H / 2, msg,
-                 g->players == 2 ? g->winner : 0);
+                 g->players == 2 ? g->winner : C_MAP);
     }
 
     /* 6. 버퍼에 옮기기: 처음 한 번만 화면 전체 지우기, 매번 커서를 맨 위로 */
@@ -121,19 +144,20 @@ void render(const Game *g)
 
     /* 색이 바뀌는 곳에서만 색 코드를 넣음 (매 글자마다 넣으면 너무 길어짐) */
     for (int y = 0; y < SCR_H; y++) {
-        int cur = 0;
+        int cur = C_DEFAULT;
         for (int x = 0; x < SCR_W; x++) {
             if (color[y][x] != cur) {
+                char code[32];
                 cur = color[y][x];
-                const char *code = COLOR_CODE[cur];
+                color_code(code, sizeof(code), cur, bg);
                 size_t n = strlen(code);
                 memcpy(out + len, code, n);
                 len += n;
             }
             out[len++] = grid[y][x];
         }
-        if (cur != 0) {                 /* 줄 끝에서 색 원래대로 */
-            memcpy(out + len, COLOR_CODE[0], 4);
+        if (cur != C_DEFAULT) {         /* 줄 끝에서 색 원래대로 */
+            memcpy(out + len, "\033[0m", 4);
             len += 4;
         }
         out[len++] = '\r';          /* raw 모드에서도 줄 맨 앞으로 */
@@ -142,17 +166,20 @@ void render(const Game *g)
 
     /* 7. 점수판 한 줄 (부스트 중이면 BOOST 표시, 끝의 \033[K = 줄 나머지 지우기) */
     const Player *p1 = &g->p[0];
+    const char *freeze = g->frozen_ticks > 0 ? " FREEZE!" : "";
     if (g->players == 2) {
         const Player *p2 = &g->p[1];
         len += (size_t)snprintf(out + len, sizeof(out) - len,
-                                " \033[1;33mP1 Lv%d Score %d %s\033[0m  |  "
-                                "\033[1;35mP2 Lv%d Score %d %s\033[0m   [Q] quit\033[K",
+                                " \033[1;97;48;5;25m P1 \033[0m Lv%d Score %d %s | "
+                                "\033[1;97;48;5;160m P2 \033[0m Lv%d Score %d %s | %s%s  [Q] menu\033[K",
                                 p1->level, p1->score, p1->boost_ticks > 0 ? "BOOST!" : "      ",
-                                p2->level, p2->score, p2->boost_ticks > 0 ? "BOOST!" : "      ");
+                                p2->level, p2->score, p2->boost_ticks > 0 ? "BOOST!" : "      ",
+                                g->stage.name, freeze);
     } else {
         len += (size_t)snprintf(out + len, sizeof(out) - len,
-                                " P1  Lv%d  Score %d  %s   [WASD] move  [Q] quit\033[K",
-                                p1->level, p1->score, p1->boost_ticks > 0 ? "BOOST!" : "      ");
+                                " \033[1;97;48;5;25m P1 \033[0m Lv%d  Score %d  %s  | %s%s   [WASD] move  [Q] menu\033[K",
+                                p1->level, p1->score, p1->boost_ticks > 0 ? "BOOST!" : "      ",
+                                g->stage.name, freeze);
     }
 
     /* 8. 한 번에 출력 */
@@ -191,6 +218,50 @@ void render_menu(int sel)
         "\033[K\r\n"
         "          W/S or Up/Down : move   Enter : select\033[K\r\n"
         "          (number keys 1~4 also work)\033[K");
+
+    write_all(out, len);
+}
+
+/* 맵 선택 화면 (list: 읽어온 맵들, n: 개수, sel: 선택된 번호) */
+void render_stage_menu(const Stage *list, int n, int sel)
+{
+    char out[4096];
+    size_t len = 0;
+
+    len += (size_t)snprintf(out + len, sizeof(out) - len,
+        "\033[H\033[K\r\n\033[K\r\n"
+        "        +----------------------------------+\033[K\r\n"
+        "        |                                  |\033[K\r\n"
+        "        |           SELECT  STAGE          |\033[K\r\n"
+        "        |                                  |\033[K\r\n");
+
+    for (int i = 0; i < n; i++) {
+        /* 맵 이름 앞에 그 맵의 배경색을 작은 칸으로 보여줌 */
+        char swatch[48];
+        if (list[i].bg > 0)
+            snprintf(swatch, sizeof(swatch), "\033[48;5;%dm  \033[0m", list[i].bg);
+        else
+            snprintf(swatch, sizeof(swatch), "  ");
+
+        if (i == sel)
+            len += (size_t)snprintf(out + len, sizeof(out) - len,
+                "        |   \033[1;34m> %d. %-20.20s\033[0m %s   |\033[K\r\n",
+                i + 1, list[i].name, swatch);
+        else
+            len += (size_t)snprintf(out + len, sizeof(out) - len,
+                "        |     %d. %-20.20s %s   |\033[K\r\n",
+                i + 1, list[i].name, swatch);
+    }
+    if (n == 0)
+        len += (size_t)snprintf(out + len, sizeof(out) - len,
+            "        |   No stage files in stages/      |\033[K\r\n");
+
+    len += (size_t)snprintf(out + len, sizeof(out) - len,
+        "        |                                  |\033[K\r\n"
+        "        +----------------------------------+\033[K\r\n"
+        "\033[K\r\n"
+        "          W/S or Up/Down : move   Enter : select\033[K\r\n"
+        "          Q : back to menu\033[K\r\n\033[K\r\n\033[K\r\n\033[K");
 
     write_all(out, len);
 }

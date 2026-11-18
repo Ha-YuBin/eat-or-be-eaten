@@ -42,12 +42,41 @@ static int run_menu(void)
     }
 }
 
-/* 게임 한 판: players = 1 또는 2 */
-static void play_game(int players)
+/* 맵 선택 화면: 고른 번호를 돌려주고, q를 누르면 -1 (메뉴로 돌아감) */
+static int run_stage_menu(const Stage *list, int n)
+{
+    int sel = 0;
+    clear_screen();
+
+    for (;;) {
+        render_stage_menu(list, n, sel);
+        wait_tick();
+
+        int k;
+        while ((k = read_key()) != -1) {
+            if (k == 'q' || k == 'Q')
+                return -1;
+            if (n == 0)
+                continue;
+            if (k == 'w' || k == 'W' || k == K_UP)
+                sel = (sel + n - 1) % n;
+            else if (k == 's' || k == 'S' || k == K_DOWN)
+                sel = (sel + 1) % n;
+            else if (k == '\n' || k == '\r' || k == ' ')
+                return sel;
+            else if (k >= '1' && k < '1' + n)
+                return k - '1';
+        }
+    }
+}
+
+/* 게임 한 판: players = 1 또는 2, stage = 고른 맵 */
+static void play_game(int players, const Stage *stage)
 {
     Game g;
     game_init(&g);                      /* 구조체 전체를 0으로 초기화하므로 */
     game_setup_players(&g, players);
+    game_apply_stage(&g, stage);        /* 맵 규칙(벽, 독 먹이, 얼음 아이템) 적용 */
     pthread_mutex_init(&g.lock, NULL);  /* mutex 초기화는 반드시 game_init 다음 */
 
     clear_screen();
@@ -95,16 +124,25 @@ static void show_leaderboard(void)
 
 int main(void)
 {
+    /* stages 폴더에서 맵 목록 읽기 (opendir/readdir)
+     * 폴더가 없으면 기본 맵 하나로 시작 */
+    Stage stages[MAX_STAGES];
+    int n_stages = stage_load_all(stages, MAX_STAGES);
+    if (n_stages == 0) {
+        stages[0] = (Stage){ .name = "Shallow Sea", .bg = 159, .feature = 0 };
+        n_stages = 1;
+    }
+
     term_init();
     timer_start(TICK_MS);
 
     for (;;) {
         int choice = run_menu();
-        if (choice == 0)
-            play_game(1);
-        else if (choice == 1)
-            play_game(2);
-        else if (choice == 2)
+        if (choice == 0 || choice == 1) {
+            int s = run_stage_menu(stages, n_stages);
+            if (s >= 0)
+                play_game(choice == 0 ? 1 : 2, &stages[s]);
+        } else if (choice == 2)
             show_leaderboard();
         else
             break;                      /* 4. Quit */

@@ -1,0 +1,4 @@
+# 얕은 바다: 기본 맵
+name=Shallow Sea
+bg=159
+feature=0

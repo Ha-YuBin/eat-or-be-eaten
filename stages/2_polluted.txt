@@ -1,0 +1,4 @@
+# 오염된 바다: 독 먹이 x(-2점), 쓰레기 벽 #(플레이어 통과 불가)
+name=Polluted Sea
+bg=186
+feature=1

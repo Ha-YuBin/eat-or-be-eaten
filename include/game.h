@@ -10,6 +10,8 @@
 
 #define MAX_FOODS 10
 #define MAX_ANIMALS 30
+#define MAX_WALLS 8
+#define MAX_STAGES 8
 
 /* 방향키 코드 (일반 키는 'w','a','s','d','q' 그대로) */
 #define K_UP    1001
@@ -22,6 +24,7 @@ typedef struct {
     int dir;            /* 1 오른쪽으로, -1 왼쪽으로 */
     int level;          /* 1~4 */
     int move_every;     /* 몇 틱마다 한 칸 (작을수록 빠름) */
+    int slide_left;     /* 얼음 바다: 남은 미끄러짐 칸 수 */
     int alive;
 } Animal;
 
@@ -36,15 +39,27 @@ typedef struct {
 
 typedef struct {
     int x, y;
-    char type;              /* '*' 일반 +1점, '@' 보너스 +3점 */
+    char type;              /* '*' +1점, '@' +3점 부스트, 'x' 독 -2점, 'F' 얼음(적 정지) */
+    int life;               /* 남은 수명 (김건호: spawner에서 관리) */
     int alive;
 } Food;
+
+/* 스테이지(맵) 정보: stages/ 폴더의 .txt 파일에서 읽어옴 */
+typedef struct {
+    char name[32];          /* 화면에 보일 이름 */
+    int bg;                 /* 배경색 (256색 번호, 0이면 배경색 없음) */
+    int feature;            /* 0 기본, 1 오염된 바다, 2 얼음 바다 */
+} Stage;
 
 typedef struct {
     Player p[2];
     int players;            /* 1 또는 2 */
     Food foods[MAX_FOODS];
     Animal animals[MAX_ANIMALS];
+    Stage stage;            /* 지금 플레이 중인 맵 */
+    int wall_x[MAX_WALLS], wall_y[MAX_WALLS];   /* 오염된 바다: 쓰레기 벽 # */
+    int n_walls;
+    int frozen_ticks;       /* 얼음 바다: F 먹으면 적이 멈추는 남은 틱 */
     int game_over;
     int winner;             /* 2인용: 0 진행 중, 1 P1 승리, 2 P2 승리 */
     long tick;
@@ -78,9 +93,14 @@ void game_setup_players(Game *g, int n);  /* 1인/2인 시작 위치 설정 */
 void handle_key(Game *g, int key);
 void game_update(Game *g);
 int  fish_len(int level);   /* 레벨별 물고기 길이 */
+void game_apply_stage(Game *g, const Stage *s);  /* 맵 규칙 적용 (setup_players 다음) */
+
+/* stage.c (하유빈) */
+int  stage_load_all(Stage *list, int max);  /* stages 폴더의 .txt 파일 읽기, 개수 반환 */
 
 /* render.c (하유빈) */
 void render(const Game *g);
 void render_menu(int sel);  /* 메인 메뉴 그리기 (sel: 선택된 항목 0~3) */
+void render_stage_menu(const Stage *list, int n, int sel);  /* 맵 선택 화면 */
 
 #endif

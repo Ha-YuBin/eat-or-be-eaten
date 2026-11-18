@@ -11,6 +11,9 @@
 
 #define NUM_FOODS   5       /* 화면에 있는 먹이 수 (*4개, @1개) */
 #define BOOST_TICKS 60      /* @ 부스트 시간: 60틱 = 3초 */
+#define FREEZE_TICKS 40     /* 얼음 바다 F 아이템: 40틱 = 2초 동안 적 정지 */
+#define SLIDE_CELLS 3       /* 얼음 바다: 적이 한 번 미끄러질 때 칸 수 */
+#define SLIDE_CHANCE 10     /* 얼음 바다: 적이 움직일 때 미끄러질 확률(%) */
 
 /* 임시 테스트용 동물: 친구의 spawner가 오기 전까지만 1, 그다음 0으로 */
 #define TEST_ANIMALS 0
@@ -87,6 +90,64 @@ void game_setup_players(Game *g, int n)
     p2->level = 1;
 }
 
+static int hits_wall(const Game *g, int x, int y, int len);
+
+/* 먹이를 벽이 없는 랜덤 위치에 놓음 */
+static void place_food_free(Game *g, Food *f, char type)
+{
+    do {
+        place_food(f, type);
+    } while (hits_wall(g, f->x, f->y, 1));
+}
+
+/* 빈 먹이 칸에 새 먹이를 하나 추가 */
+static void add_food(Game *g, char type)
+{
+    for (int i = 0; i < MAX_FOODS; i++) {
+        if (!g->foods[i].alive) {
+            place_food(&g->foods[i], type);
+            return;
+        }
+    }
+}
+
+/* 맵 규칙 적용: game_setup_players 다음에 호출
+ * feature 1 (오염된 바다): 독 먹이 x 2개, 쓰레기 벽 # 8개
+ * feature 2 (얼음 바다): 얼음 아이템 F 1개 */
+void game_apply_stage(Game *g, const Stage *s)
+{
+    g->stage = *s;
+
+    if (s->feature == 1) {
+        add_food(g, 'x');
+        add_food(g, 'x');
+
+        /* 벽은 플레이어가 시작하는 가운데 줄에는 놓지 않음 */
+        g->n_walls = MAX_WALLS;
+        for (int i = 0; i < g->n_walls; i++) {
+            do {
+                g->wall_x[i] = rand() % MAP_W;
+                g->wall_y[i] = rand() % MAP_H;
+            } while (g->wall_y[i] == MAP_H / 2);
+        }
+        /* 이미 놓인 먹이가 벽 위에 있으면 옮김 */
+        for (int i = 0; i < MAX_FOODS; i++)
+            if (g->foods[i].alive && hits_wall(g, g->foods[i].x, g->foods[i].y, 1))
+                place_food_free(g, &g->foods[i], g->foods[i].type);
+    } else if (s->feature == 2) {
+        add_food(g, 'F');
+    }
+}
+
+/* (x, y)에서 시작하는 길이 len의 물고기가 벽에 닿는지 */
+static int hits_wall(const Game *g, int x, int y, int len)
+{
+    for (int i = 0; i < g->n_walls; i++)
+        if (g->wall_y[i] == y && g->wall_x[i] >= x && g->wall_x[i] < x + len)
+            return 1;
+    return 0;
+}
+
 /* 방향을 정하고, 헤엄칠 칸 수를 다시 채움 */
 static void swim(Player *p, int dx, int dy)
 {
@@ -131,6 +192,8 @@ void handle_key(Game *g, int key)
 static void add_score(Player *p, int points)
 {
     p->score += points;
+    if (p->score < 0)
+        p->score = 0;                   /* 독 먹이를 먹어도 0점 아래로는 안 내려감 */
 
     int new_level = 1;
     if (p->score >= 10) new_level = 2;
@@ -147,7 +210,7 @@ static void add_score(Player *p, int points)
 }
 
 /* 플레이어 한 명을 한 칸 움직임 */
-static void move_player(Player *p)
+static void move_player(Game *g, Player *p)
 {
     if (p->swim_left <= 0)
         return;
@@ -157,6 +220,11 @@ static void move_player(Player *p)
 
     /* 맵 밖으로 나가면 그 자리에서 멈춤 (몸 길이는 레벨마다 다름) */
     if (nx < 0 || nx > MAP_W - fish_len(p->level) || ny < 0 || ny > MAP_H - 1) {
+        p->swim_left = 0;
+        return;
+    }
+    /* 오염된 바다: 쓰레기 벽에 막히면 멈춤 */
+    if (hits_wall(g, nx, ny, fish_len(p->level))) {
         p->swim_left = 0;
         return;
     }
@@ -178,21 +246,37 @@ static void eat_food(Game *g, Player *p)
         if (f->type == '@') {
             add_score(p, 3);
             p->boost_ticks = BOOST_TICKS;   /* 3초 동안 빨라짐 */
+        } else if (f->type == 'x') {
+            add_score(p, -2);               /* 오염된 바다: 독 먹이 */
+        } else if (f->type == 'F') {
+            g->frozen_ticks = FREEZE_TICKS; /* 얼음 바다: 2초 동안 적 정지 */
         } else {
             add_score(p, 1);
         }
-        place_food(f, f->type);             /* 다른 곳에 다시 생성 */
+        place_food_free(g, f, f->type);     /* 벽이 없는 다른 곳에 다시 생성 */
     }
 }
 
 /* 적 동물 한 마리를 움직이고, 화면 밖으로 완전히 나가면 없앰 */
 static void move_animal(Game *g, Animal *a)
 {
-    if (g->tick % a->move_every != 0)
+    if (a->slide_left > 0) {
+        /* 얼음 바다: 미끄러지는 중이면 매 틱 한 칸씩 빠르게 */
+        a->x += a->dir;
+        a->slide_left--;
+    } else if (a->move_every > 0 && g->tick % a->move_every == 0) {
+        a->x += a->dir;
+        /* 얼음 바다: 가끔 미끄러지기 시작 */
+        if (g->stage.feature == 2 && rand() % 100 < SLIDE_CHANCE)
+            a->slide_left = SLIDE_CELLS;
+    } else {
         return;
-    a->x += a->dir;
-    if (a->x + fish_len(a->level) < 0 || a->x >= MAP_W)
+    }
+
+    if (a->x + fish_len(a->level) < 0 || a->x >= MAP_W) {
         a->alive = 0;
+        a->slide_left = 0;              /* 칸을 다시 쓸 때를 대비해 초기화 */
+    }
 }
 
 /* 플레이어와 동물이 부딪혔는지 확인하고 결과 처리 */
@@ -213,6 +297,7 @@ static void check_animals(Game *g, int idx)
         if (a->level < p->level) {
             add_score(p, a->level * 2);     /* 약한 동물: 먹고 레벨×2점 */
             a->alive = 0;
+            a->slide_left = 0;
         } else {
             g->game_over = 1;               /* 같거나 강한 동물: 사망 */
             if (g->players == 2)
@@ -268,14 +353,19 @@ void game_update(Game *g)
         }
 
         if (g->tick % every == 0)
-            move_player(p);
+            move_player(g, p);
 
         eat_food(g, p);
     }
 
-    for (int i = 0; i < MAX_ANIMALS; i++)
-        if (g->animals[i].alive)
-            move_animal(g, &g->animals[i]);
+    /* 얼음 바다: F를 먹었으면 적이 잠깐 멈춤 */
+    if (g->frozen_ticks > 0) {
+        g->frozen_ticks--;
+    } else {
+        for (int i = 0; i < MAX_ANIMALS; i++)
+            if (g->animals[i].alive)
+                move_animal(g, &g->animals[i]);
+    }
 
     /* 동물이 움직인 뒤에 충돌 확인 (플레이어가 가만히 있어도 부딪힐 수 있음) */
     for (int i = 0; i < g->players && !g->game_over; i++)
