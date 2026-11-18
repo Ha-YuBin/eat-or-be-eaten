@@ -63,6 +63,30 @@ void game_init(Game *g)
 #endif
 }
 
+/* 1인/2인 모드 설정: game_init 다음에 호출
+ * 2인이면 P1은 왼쪽에서 오른쪽을 보고, P2는 오른쪽에서 왼쪽을 보고 시작 */
+void game_setup_players(Game *g, int n)
+{
+    g->players = (n == 2) ? 2 : 1;
+    if (g->players == 1)
+        return;                         /* 1인은 game_init 상태 그대로 */
+
+    Player *p1 = &g->p[0];
+    Player *p2 = &g->p[1];
+    memset(p1, 0, sizeof(*p1));
+    memset(p2, 0, sizeof(*p2));
+
+    p1->x = 5;
+    p1->y = MAP_H / 2;
+    p1->face = 1;
+    p1->level = 1;
+
+    p2->x = MAP_W - 5 - fish_len(1);
+    p2->y = MAP_H / 2;
+    p2->face = -1;
+    p2->level = 1;
+}
+
 /* 방향을 정하고, 헤엄칠 칸 수를 다시 채움 */
 static void swim(Player *p, int dx, int dy)
 {
@@ -172,8 +196,9 @@ static void move_animal(Game *g, Animal *a)
 }
 
 /* 플레이어와 동물이 부딪혔는지 확인하고 결과 처리 */
-static void check_animals(Game *g, Player *p)
+static void check_animals(Game *g, int idx)
 {
+    Player *p = &g->p[idx];
     int plen = fish_len(p->level);
     for (int i = 0; i < MAX_ANIMALS; i++) {
         Animal *a = &g->animals[i];
@@ -190,8 +215,35 @@ static void check_animals(Game *g, Player *p)
             a->alive = 0;
         } else {
             g->game_over = 1;               /* 같거나 강한 동물: 사망 */
+            if (g->players == 2)
+                g->winner = (idx == 0) ? 2 : 1;   /* 2인용: 죽은 사람의 상대가 승리 */
             return;
         }
+    }
+}
+
+/* 2인용: 플레이어끼리 부딪혔는지 확인
+ * 레벨이 높은 쪽이 승리, 레벨이 같으면 점수가 높은 쪽이 승리
+ * 레벨과 점수가 모두 같으면 아무 일도 없이 지나감 */
+static void check_players(Game *g)
+{
+    Player *a = &g->p[0];
+    Player *b = &g->p[1];
+
+    if (a->y != b->y)
+        return;
+    if (a->x >= b->x + fish_len(b->level) || b->x >= a->x + fish_len(a->level))
+        return;                         /* 가로 범위가 안 겹침 */
+
+    int win = 0;
+    if (a->level != b->level)
+        win = (a->level > b->level) ? 1 : 2;
+    else if (a->score != b->score)
+        win = (a->score > b->score) ? 1 : 2;
+
+    if (win != 0) {
+        g->winner = win;
+        g->game_over = 1;
     }
 }
 
@@ -227,5 +279,8 @@ void game_update(Game *g)
 
     /* 동물이 움직인 뒤에 충돌 확인 (플레이어가 가만히 있어도 부딪힐 수 있음) */
     for (int i = 0; i < g->players && !g->game_over; i++)
-        check_animals(g, &g->p[i]);
+        check_animals(g, i);
+
+    if (g->players == 2 && !g->game_over)
+        check_players(g);
 }

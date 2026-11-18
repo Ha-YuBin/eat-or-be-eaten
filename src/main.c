@@ -1,10 +1,15 @@
 #include <unistd.h>
 #include "game.h"
 
-int main(void)
+int main(int argc, char *argv[])
 {
     Game g;
     game_init(&g);
+
+    /* 임시: 메뉴가 생기기 전까지 ./eat 2 로 실행하면 2인 모드 */
+    if (argc > 1 && argv[1][0] == '2')
+        game_setup_players(&g, 2);
+
     term_init();
     timer_start(TICK_MS);
 

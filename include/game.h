@@ -9,13 +9,13 @@
 #define TICK_MS 50          /* 0.05초 */
 
 #define MAX_FOODS 10
+#define MAX_ANIMALS 30
 
 /* 방향키 코드 (일반 키는 'w','a','s','d','q' 그대로) */
 #define K_UP    1001
 #define K_DOWN  1002
 #define K_LEFT  1003
 #define K_RIGHT 1004
-#define MAX_ANIMALS 30
 
 typedef struct {
     int x, y;
@@ -46,10 +46,10 @@ typedef struct {
     Food foods[MAX_FOODS];
     Animal animals[MAX_ANIMALS];
     int game_over;
+    int winner;             /* 2인용: 0 진행 중, 1 P1 승리, 2 P2 승리 */
     long tick;
     int running;
-    pthread_mutex_t lock;   /* 입력 스레드와 메인 스레드가 같이 씀 */
-    /* 동물, 스테이지는 2회 모임에서 추가 */
+    pthread_mutex_t lock;   /* 여러 스레드가 같이 쓸 때 보호 */
 } Game;
 
 /* term.c  (김건호) */
@@ -73,6 +73,7 @@ void leaderboard_show(void);
 
 /* game.c  (하유빈) */
 void game_init(Game *g);
+void game_setup_players(Game *g, int n);  /* 1인/2인 시작 위치 설정 */
 void handle_key(Game *g, int key);
 void game_update(Game *g);
 int  fish_len(int level);   /* 레벨별 물고기 길이 */

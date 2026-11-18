@@ -36,15 +36,22 @@ static void write_all(const char *s, size_t n)
     }
 }
 
+/* 글자 색 번호: 0 기본, 1 P1(노랑), 2 P2(분홍) */
+static const char *COLOR_CODE[] = { "\033[0m", "\033[1;34m", "\033[1;31m" };
+
 /* 맵 안쪽 좌표(x, y)에 문자열을 놓음. 맵 밖으로 나간 글자는 안 그림
- * (동물이 화면 가장자리에서 반쯤 걸쳐 있을 때 필요) */
-static void put_text(char grid[SCR_H][SCR_W], int x, int y, const char *s)
+ * (동물이 화면 가장자리에서 반쯤 걸쳐 있을 때 필요)
+ * c: 그 글자들의 색 번호 */
+static void put_text(char grid[SCR_H][SCR_W], char color[SCR_H][SCR_W],
+                     int x, int y, const char *s, int c)
 {
     for (int i = 0; s[i] != '\0'; i++) {
         int gx = x + 1 + i;
         int gy = y + 1;
-        if (gx >= 1 && gx <= MAP_W && gy >= 1 && gy <= MAP_H)
+        if (gx >= 1 && gx <= MAP_W && gy >= 1 && gy <= MAP_H) {
             grid[gy][gx] = s[i];
+            color[gy][gx] = (char)c;
+        }
     }
 }
 
@@ -52,10 +59,13 @@ void render(const Game *g)
 {
     static int first = 1;
     char grid[SCR_H][SCR_W];
-    static char out[SCR_H * (SCR_W + 2) + 512];
+    char color[SCR_H][SCR_W];
+    /* 색 코드가 들어가므로 넉넉하게 */
+    static char out[SCR_H * (SCR_W * 8 + 16) + 512];
     size_t len = 0;
 
-    /* 1. 바탕과 테두리 */
+    /* 1. 바탕과 테두리 (색은 전부 기본으로 시작) */
+    memset(color, 0, sizeof(color));
     for (int y = 0; y < SCR_H; y++) {
         for (int x = 0; x < SCR_W; x++) {
             int top_bottom = (y == 0 || y == SCR_H - 1);
@@ -72,7 +82,7 @@ void render(const Game *g)
         const Food *f = &g->foods[i];
         if (f->alive) {
             char s[2] = { f->type, '\0' };
-            put_text(grid, f->x, f->y, s);
+            put_text(grid, color, f->x, f->y, s, 0);
         }
     }
 
@@ -80,20 +90,26 @@ void render(const Game *g)
     for (int i = 0; i < MAX_ANIMALS; i++) {
         const Animal *a = &g->animals[i];
         if (a->alive)
-            put_text(grid, a->x, a->y, fish_shape(a->level, a->dir));
+            put_text(grid, color, a->x, a->y, fish_shape(a->level, a->dir), 0);
     }
 
-    /* 4. 플레이어 (동물보다 나중에 그려서 위에 보이게) */
+    /* 4. 플레이어 (동물보다 나중에 그려서 위에 보이게)
+     * 2인용일 때만 P1 노랑, P2 분홍으로 색 구분 */
     for (int i = 0; i < g->players; i++) {
         const Player *p = &g->p[i];
-        put_text(grid, p->x, p->y, fish_shape(p->level, p->face));
+        int c = (g->players == 2) ? i + 1 : 0;
+        put_text(grid, color, p->x, p->y, fish_shape(p->level, p->face), c);
     }
 
-    /* 5. 게임 오버면 가운데에 안내 문구 */
+    /* 5. 게임 오버면 가운데에 안내 문구 (2인용은 승자 표시) */
     if (g->game_over) {
         char msg[64];
-        snprintf(msg, sizeof(msg), " GAME OVER  Score %d  [Q] quit ", g->p[0].score);
-        put_text(grid, (MAP_W - (int)strlen(msg)) / 2, MAP_H / 2, msg);
+        if (g->players == 2)
+            snprintf(msg, sizeof(msg), " P%d WIN!  [Q] quit ", g->winner);
+        else
+            snprintf(msg, sizeof(msg), " GAME OVER  Score %d  [Q] quit ", g->p[0].score);
+        put_text(grid, color, (MAP_W - (int)strlen(msg)) / 2, MAP_H / 2, msg,
+                 g->players == 2 ? g->winner : 0);
     }
 
     /* 6. 버퍼에 옮기기: 처음 한 번만 화면 전체 지우기, 매번 커서를 맨 위로 */
@@ -103,18 +119,41 @@ void render(const Game *g)
     }
     len += (size_t)snprintf(out + len, sizeof(out) - len, "\033[H");
 
+    /* 색이 바뀌는 곳에서만 색 코드를 넣음 (매 글자마다 넣으면 너무 길어짐) */
     for (int y = 0; y < SCR_H; y++) {
-        memcpy(out + len, grid[y], SCR_W);
-        len += SCR_W;
+        int cur = 0;
+        for (int x = 0; x < SCR_W; x++) {
+            if (color[y][x] != cur) {
+                cur = color[y][x];
+                const char *code = COLOR_CODE[cur];
+                size_t n = strlen(code);
+                memcpy(out + len, code, n);
+                len += n;
+            }
+            out[len++] = grid[y][x];
+        }
+        if (cur != 0) {                 /* 줄 끝에서 색 원래대로 */
+            memcpy(out + len, COLOR_CODE[0], 4);
+            len += 4;
+        }
         out[len++] = '\r';          /* raw 모드에서도 줄 맨 앞으로 */
         out[len++] = '\n';
     }
 
     /* 7. 점수판 한 줄 (부스트 중이면 BOOST 표시, 끝의 \033[K = 줄 나머지 지우기) */
     const Player *p1 = &g->p[0];
-    len += (size_t)snprintf(out + len, sizeof(out) - len,
-                            " P1  Lv%d  Score %d  %s   [WASD] move  [Q] quit\033[K",
-                            p1->level, p1->score, p1->boost_ticks > 0 ? "BOOST!" : "      ");
+    if (g->players == 2) {
+        const Player *p2 = &g->p[1];
+        len += (size_t)snprintf(out + len, sizeof(out) - len,
+                                " \033[1;34mP1 Lv%d Score %d %s\033[0m  |  "
+                                "\033[1;31mP2 Lv%d Score %d %s\033[0m   [Q] quit\033[K",
+                                p1->level, p1->score, p1->boost_ticks > 0 ? "BOOST!" : "      ",
+                                p2->level, p2->score, p2->boost_ticks > 0 ? "BOOST!" : "      ");
+    } else {
+        len += (size_t)snprintf(out + len, sizeof(out) - len,
+                                " P1  Lv%d  Score %d  %s   [WASD] move  [Q] quit\033[K",
+                                p1->level, p1->score, p1->boost_ticks > 0 ? "BOOST!" : "      ");
+    }
 
     /* 8. 한 번에 출력 */
     write_all(out, len);
