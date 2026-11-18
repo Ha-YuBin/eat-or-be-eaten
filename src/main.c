@@ -47,8 +47,8 @@ static int run_menu(void)
                 sel = (sel + 1) % 4;            /* 아래로 */
             else if (k == '\n' || k == '\r' || k == ' ')
                 return sel;                     /* Enter 또는 스페이스로 선택 */
-            else if (k >= '1' && k <= '4')
-                return k - '1';                 /* 숫자 키로 바로 선택 */
+                        else if (k == 'q' || k == 'Q')
+                return 3;                       /* q: 바로 종료 (4. Quit과 같음) */                 /* 숫자 키로 바로 선택 */
         }
     }
 }
