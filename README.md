@@ -199,6 +199,32 @@ feature=2     # 0 기본, 1 오염된 바다, 2 얼음 바다
 
 ### 구조
 
+#### 프로그램 실행 흐름
+
+프로그램은 메뉴와 게임을 반복하며, 한 판이 끝날 때마다 Spawner 스레드와 게임 mutex를 정리한 뒤 메뉴로 돌아갑니다.
+
+```mermaid
+flowchart TD
+    Start["시작: 맵·설정 읽기, 터미널 준비<br/>입력 스레드·타이머 시작"] --> Menu{"메인 메뉴"}
+    Menu -->|"싱글 / 2인 선택"| Stage["맵 선택"]
+    Stage -->|"Q: 메뉴로"| Menu
+    Stage --> Init["게임·플레이어·맵 초기화<br/>게임 mutex 생성"]
+    Init --> Run["Spawner 시작<br/>설정에 따라 배경음악 재생"]
+    Run --> Tick["틱마다 입력 처리<br/>game_update → render"]
+    Tick --> QuitGame{"게임 중 또는 종료 화면에서 Q?"}
+    QuitGame -->|아니오| Tick
+    QuitGame -->|예| Cleanup["Spawner 종료 대기<br/>mutex·배경음악 정리"]
+    Cleanup --> Solo{"싱글 플레이?"}
+    Solo -->|예| Save["점수를 리더보드에 저장"]
+    Solo -->|아니오| Menu
+    Save --> Menu
+    Menu -->|"리더보드 / 설정"| Other["선택한 화면 처리"]
+    Other --> Menu
+    Menu -->|종료 선택| Exit["터미널 설정 복구 후 종료"]
+```
+
+#### 스레드 간 동작
+
 ```mermaid
 flowchart LR
     I["입력 스레드<br/>read()로 키를 읽어 대기열에 넣음"] -->|"키 대기열 (mutex)"| M["메인 스레드<br/>pause() → SIGALRM<br/>키 처리 → game_update<br/>render → write()"]
