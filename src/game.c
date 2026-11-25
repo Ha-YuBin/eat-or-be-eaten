@@ -1,4 +1,4 @@
-/* game.c - 플레이어 이동과 게임 규칙 (담당: 하유빈) */
+/* game.c - 플레이어 이동과 게임 규칙 */
 #include <string.h>
 #include <stdlib.h>
 #include <time.h>
@@ -49,7 +49,7 @@ int fish_len(int level)
     return len[level - 1];
 }
 
-/* 먹이 하나를 다른 먹이와 겹치지 않는 새 위치에 놓음 (김건호) */
+/* 먹이 하나를 다른 먹이와 겹치지 않는 새 위치에 놓음  */
 static void place_food(Game *g, Food *f, char type)
 {
     int old_x = f->x;
@@ -312,7 +312,7 @@ static void eat_food(Game *g, Player *p)
     }
 }
 
-/* 먹히지 않고 수명이 다 된 먹이를 다른 곳으로 옮김 (김건호) */
+/* 먹히지 않고 수명이 다 된 먹이를 다른 곳으로 옮김  */
 static void expire_foods(Game *g)
 {
     for (int i = 0; i < MAX_FOODS; i++) {

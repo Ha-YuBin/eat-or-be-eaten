@@ -1,4 +1,4 @@
-/* settings.c - 설정(닉네임) 저장과 불러오기 (담당: 하유빈)
+/* settings.c - 설정(닉네임) 저장과 불러오기
  * settings.txt 파일에 "name=닉네임" 한 줄로 저장해서
  * 게임을 껐다 켜도 닉네임이 남아 있게 한다.
  * 사용하는 시스템 콜: open, read, write, close */

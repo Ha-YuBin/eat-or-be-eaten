@@ -1,4 +1,4 @@
-/* stage.c - stages 폴더에서 맵 파일 읽기 (담당: 하유빈)
+/* stage.c - stages 폴더에서 맵 파일 읽기
  * 사용하는 시스템 콜: opendir, readdir, closedir, stat, open, read, close */
 #include <stdio.h>
 #include <stdlib.h>
