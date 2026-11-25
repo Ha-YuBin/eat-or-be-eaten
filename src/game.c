@@ -254,6 +254,7 @@ static void add_score(Player *p, int points)
 
     if (new_level > p->level) {
         p->level = new_level;
+        sound_play(SND_LEVELUP);
         /* 몸이 길어져서 오른쪽 테두리 밖으로 나가면 안쪽으로 당김 */
         int max_x = MAP_W - fish_len(p->level);
         if (p->x > max_x)
@@ -299,14 +300,18 @@ static void eat_food(Game *g, Player *p)
             add_score(p, 3);
             energy_eat(p, ENERGY_BONUS_RECOVERY);
             p->boost_ticks = BOOST_TICKS;   /* 3초 동안 빨라짐 */
+            sound_play(SND_BONUS);
         } else if (f->type == 'x') {
             add_score(p, -2);               /* 오염된 바다: 독 먹이 */
+            sound_play(SND_POISON);
         } else if (f->type == 'F') {
             energy_eat(p, ENERGY_FOOD_RECOVERY);
             g->frozen_ticks = FREEZE_TICKS; /* 얼음 바다: 2초 동안 적 정지 */
+            sound_play(SND_FREEZE);
         } else {
             add_score(p, 1);
             energy_eat(p, ENERGY_FOOD_RECOVERY);
+            sound_play(SND_EAT);
         }
         place_food_free(g, f, f->type);     /* 벽이 없는 다른 곳에 다시 생성 */
     }
@@ -362,6 +367,7 @@ static void check_animals(Game *g, int idx)
         if (a->level < p->level) {
             add_score(p, a->level * 2);     /* 약한 동물: 먹고 레벨×2점 */
             energy_eat(p, ENERGY_FISH_RECOVERY);
+            sound_play(SND_BONUS);
             a->alive = 0;
             a->slide_left = 0;
         } else {
@@ -441,6 +447,7 @@ static void explode_puffer(Game *g, Puffer *f)
         d++;
     }
     f->alive = 0;
+    sound_play(SND_POP);
 }
 
 /* 복어들과 가시를 한 틱만큼 진행 */

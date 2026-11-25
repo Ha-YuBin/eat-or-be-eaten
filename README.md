@@ -111,7 +111,22 @@ feature=2     # 0 기본, 1 오염된 바다, 2 얼음 바다
 ### 리더보드와 닉네임
 - `4. Settings`에서 닉네임(영문·숫자·`_`, 최대 10자)을 정할 수 있고, `settings.txt`에 저장되어 다시 실행해도 유지됩니다.
 - 1인용 게임이 끝나면 그 닉네임으로 점수가 `leaderboard.dat`에 저장되고, 메뉴에서 상위 10명을 볼 수 있습니다.
+### 사운드 🔊
+게임 중에는 배경음악이 반복되고, 상황마다 효과음이 납니다. `4. Settings`의 `Sound`로 켜고 끌 수 있습니다 (`settings.txt`에 저장).
+소리를 들으려면 `sudo apt install pulseaudio-utils`가 필요합니다 (없어도 게임은 정상 실행).
 
+| 상황 | 소리 | 파일 |
+|---|---|---|
+| 먹이 `*` | 짧은 "띡" | `eat.wav` |
+| `@`, 물고기 잡아먹기 | "띠링" | `bonus.wav` |
+| 레벨업 | 올라가는 음 4개 | `levelup.wav` |
+| 독 먹이 `x` | 낮은 "뿌우" | `poison.wav` |
+| 얼음 아이템 `F` | 반짝이는 소리 | `freeze.wav` |
+| 복어 터짐 | "퍽" | `pop.wav` |
+| 게임 오버 | 내려가는 음 (배경음악은 멈춤) | `over.wav` |
+
+- 소리 파일은 `tools/make_sounds.py`로 직접 합성했습니다 (외부 음원 없음).
+- 이미 효과음 3개가 재생 중이면 새 효과음은 건너뜁니다.
 ---
 
 ## 사용한 시스템 프로그래밍 기술
@@ -129,6 +144,9 @@ feature=2     # 0 기본, 1 오염된 바다, 2 얼음 바다
 | 리더보드 저장 | `open`, `read`, `write`, `lseek`, `close` | `leaderboard.c` |
 | 닉네임 저장 | `open`, `read`, `write`, `close` | `settings.c` |
 | 맵 목록 읽기 | `opendir`, `readdir`, `closedir`, `stat` | `stage.c` |
+| 효과음 재생 (외부 프로그램 실행) | `fork`, `execlp`, `open`, `dup2`, `close`, `_exit` | `sound.c` |
+| 끝난 효과음 프로세스 정리 (좀비 방지) | `waitpid(WNOHANG)` | `sound.c`, `main.c` |
+| 배경음악 반복과 종료 | `fork`, `kill(SIGTERM)`, `sigaction`, `sigprocmask`, `waitpid`, `getppid` | `sound.c` |
 
 ### 구조
 
@@ -156,20 +174,24 @@ feature=2     # 0 기본, 1 오염된 바다, 2 얼음 바다
 eat-or-be-eaten/
 ├── Makefile
 ├── README.md
-├── include/
+ include/
 │   └── game.h          공용 구조체와 함수 선언
+├── sounds/
 ├── src/
 │   ├── main.c          메뉴와 게임 흐름
 │   ├── game.c          이동, 충돌, 점수, 맵 규칙, 복어  (하유빈)
 │   ├── render.c        화면, 메뉴 그리기                (하유빈)
 │   ├── stage.c         stages 폴더 읽기                 (하유빈)
 │   ├── settings.c      닉네임 저장과 불러오기            (하유빈)
+│   ├── sound.c         효과음, 배경음악 (fork/exec)      (하유빈)
 │   ├── input.c         입력 스레드, 키 대기열            (하유빈)
 │   ├── term.c          터미널 raw 모드, 키 입력          (김건호)
 │   ├── timer.c         SIGALRM 타이머                   (김건호)
 │   ├── spawner.c       적 생성 스레드, 난이도            (김건호)
 │   ├── hunger.c        에너지 감소와 회복               (김건호)
 │   └── leaderboard.c   점수 저장과 순위                 (김건호)
+├── tools/
+│   └── make_sounds.py
 └── stages/
     ├── 1_shallow.txt
     ├── 2_polluted.txt

@@ -18,12 +18,14 @@ static void block_alarm(int block)
     pthread_sigmask(block ? SIG_BLOCK : SIG_UNBLOCK, &set, NULL);
 }
 
-/* 다음 틱(0.05초)까지 잠자기: SIGALRM이 오면 pause()에서 깨어남 */
+/* 다음 틱(0.05초)까지 잠자기: SIGALRM이 오면 pause()에서 깨어남
+ * 틱마다 재생이 끝난 효과음 프로세스를 거둠 (좀비 방지) */
 static void wait_tick(void)
 {
     while (!tick_flag)
         pause();
     tick_flag = 0;
+    sound_reap();
 }
 
 /* 화면 전체 지우고 커서를 맨 위로 */
@@ -85,7 +87,7 @@ static void edit_nickname(void)
             if (k == '\n' || k == '\r') {
                 if (len > 0) {
                     strcpy(nickname, buf);
-                    settings_save(nickname);    /* 파일에 저장 -> 다음 실행에도 유지 */
+                    settings_save(nickname, sound_is_enabled());  /* 파일에 저장 -> 다음 실행에도 유지 */
                 }
                 return;
             } else if ((k == 127 || k == 8) && len > 0) {
@@ -99,7 +101,8 @@ static void edit_nickname(void)
     }
 }
 
-/* 설정 화면: 닉네임 바꾸기, 돌아가기 */
+/* 설정 화면: 닉네임 바꾸기, 소리 켜기/끄기, 돌아가기 */
+#define SETTINGS_COUNT 3
 static void run_settings(void)
 {
     int sel = 0;
@@ -107,23 +110,39 @@ static void run_settings(void)
 
     for (;;) {
         char name_line[40];
+        char sound_line[40];
         snprintf(name_line, sizeof(name_line), "1. Nickname : %s", nickname);
-        const char *lines[] = { name_line, "2. Back" };
-        render_panel("SETTINGS", lines, NULL, 2, sel,
+        snprintf(sound_line, sizeof(sound_line), "2. Sound    : %s",
+                 sound_is_enabled() ? "ON" : "OFF");
+        const char *lines[] = { name_line, sound_line, "3. Back" };
+        render_panel("SETTINGS", lines, NULL, SETTINGS_COUNT, sel,
                      "W/S or arrows: move | Enter: select", "Q: back to menu");
         wait_tick();
 
         int k;
         while ((k = input_get()) != -1) {
+            int pick = -1;
             if (k == 'q' || k == 'Q')
                 return;
-            if (k == 'w' || k == 'W' || k == K_UP || k == 's' || k == 'S' || k == K_DOWN)
-                sel = 1 - sel;                  /* 항목이 2개라 위/아래 모두 바꾸기 */
-            else if (k == '2' || ((k == '\n' || k == '\r' || k == ' ') && sel == 1))
-                return;
-            else if (k == '1' || k == '\n' || k == '\r' || k == ' ') {
+            if (k == 'w' || k == 'W' || k == K_UP)
+                sel = (sel + SETTINGS_COUNT - 1) % SETTINGS_COUNT;
+            else if (k == 's' || k == 'S' || k == K_DOWN)
+                sel = (sel + 1) % SETTINGS_COUNT;
+            else if (k == '\n' || k == '\r' || k == ' ')
+                pick = sel;
+            else if (k >= '1' && k < '1' + SETTINGS_COUNT)
+                pick = k - '1';
+
+            if (pick == 0) {
                 edit_nickname();
                 clear_screen();
+            } else if (pick == 1) {
+                sound_set_enabled(!sound_is_enabled());
+                settings_save(nickname, sound_is_enabled());
+                if (sound_is_enabled())
+                    sound_play(SND_EAT);        /* 켜졌는지 바로 들려줌 */
+            } else if (pick == 2) {
+                return;
             }
         }
     }
@@ -170,6 +189,8 @@ static void play_game(int players, const Stage *stage)
     block_alarm(1);
     spawner_start(&g);                  /* 동물 생성 스레드 시작 */
     block_alarm(0);
+    sound_bgm_start();                  /* 배경음악 프로세스 시작 (fork) */
+    int was_over = 0;
 
     while (g.running) {                 /* q를 누르면 running = 0 -> 메뉴로 */
         wait_tick();
@@ -182,6 +203,11 @@ static void play_game(int players, const Stage *stage)
             handle_key(&g, k);
 
         game_update(&g);
+        if (g.game_over && !was_over) {  /* 방금 게임 오버가 됨 (한 번만) */
+            was_over = 1;
+            sound_bgm_stop();           /* 배경음악 프로세스에 SIGTERM */
+            sound_play(SND_OVER);
+        }
         render(&g);
 
         pthread_mutex_unlock(&g.lock);
@@ -191,6 +217,7 @@ static void play_game(int players, const Stage *stage)
      * 스레드가 끝날 때까지 기다린 뒤에 mutex를 없애야 함 */
     spawner_stop();
     pthread_mutex_destroy(&g.lock);
+    sound_bgm_stop();                   /* 게임 중에 q로 나간 경우 */
 
     if (players == 1)                   /* 1인용 점수만 리더보드에 기록 */
         leaderboard_add(nickname, g.p[0].score);   /* 설정한 닉네임으로 기록 */
@@ -220,7 +247,9 @@ int main(void)
         n_stages = 1;
     }
 
-    settings_load(nickname, sizeof(nickname));   /* 저장된 닉네임 불러오기 */
+    int sound_on;
+    settings_load(nickname, sizeof(nickname), &sound_on);  /* 저장된 닉네임, 소리 설정 */
+    sound_set_enabled(sound_on);
 
     term_init();
 
@@ -244,6 +273,7 @@ int main(void)
             break;                      /* 5. Quit */
     }
 
+    sound_bgm_stop();
     clear_screen();
     term_restore();
     return 0;

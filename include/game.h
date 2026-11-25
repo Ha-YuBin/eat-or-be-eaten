@@ -130,8 +130,17 @@ void leaderboard_show(void);
 
 /* settings.c (하유빈) */
 #define NAME_MAX_LEN 10                        /* 닉네임 최대 글자 수 */
-void settings_load(char *name, int size);      /* settings.txt에서 닉네임 읽기 */
-void settings_save(const char *name);          /* settings.txt에 닉네임 저장 */
+void settings_load(char *name, int size, int *sound);  /* settings.txt에서 닉네임, 소리 설정 읽기 */
+void settings_save(const char *name, int sound);       /* settings.txt에 저장 */
+
+/* sound.c (하유빈) - fork + exec로 paplay 실행 */
+enum { SND_EAT, SND_BONUS, SND_LEVELUP, SND_POISON, SND_FREEZE, SND_POP, SND_OVER, SND_COUNT };
+void sound_play(int id);        /* 효과음 재생 (기다리지 않고 바로 돌아옴) */
+void sound_reap(void);          /* 끝난 자식 프로세스 거두기 (매 틱) */
+void sound_bgm_start(void);     /* 배경음악 반복 재생 시작 */
+void sound_bgm_stop(void);      /* 배경음악 끄기 (SIGTERM) */
+void sound_set_enabled(int on); /* 설정: 소리 켜기/끄기 */
+int  sound_is_enabled(void);
 
 /* game.c  (하유빈) */
 void game_init(Game *g);
