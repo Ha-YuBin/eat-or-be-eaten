@@ -196,6 +196,7 @@ feature=2     # 0 기본, 1 오염된 바다, 2 얼음 바다
 | 효과음 재생 (외부 프로그램 실행)      | `fork`, `execlp`, `open`, `dup2`, `close`, `_exit`                        | `sound.c`             |
 | 끝난 효과음 프로세스 정리 (좀비 방지) | `waitpid(WNOHANG)`                                                        | `sound.c`, `main.c`   |
 | 배경음악 반복과 종료                  | `fork`, `kill(SIGTERM)`, `sigaction`, `sigprocmask`, `waitpid`, `getppid` | `sound.c`             |
+| WSL 효과음 지연 개선 (Windows 재생기에 소리 이름 전달) | `pipe`, `fcntl`, `getcwd`, `fork`, `execlp`, `write` | `sound.c` |
 
 ### 구조
 

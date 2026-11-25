@@ -250,6 +250,7 @@ int main(void)
     int sound_on;
     settings_load(nickname, sizeof(nickname), &sound_on);  /* 저장된 닉네임, 소리 설정 */
     sound_set_enabled(sound_on);
+    sound_init();                       /* 스레드를 만들기 전에 재생기 프로세스 준비 */
 
     term_init();
 
@@ -273,7 +274,7 @@ int main(void)
             break;                      /* 5. Quit */
     }
 
-    sound_bgm_stop();
+    sound_shutdown();
     clear_screen();
     term_restore();
     return 0;

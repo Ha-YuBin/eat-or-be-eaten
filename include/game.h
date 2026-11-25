@@ -135,6 +135,8 @@ void settings_save(const char *name, int sound);       /* settings.txt에 저장
 
 /* sound.c (하유빈) - fork + exec로 paplay 실행 */
 enum { SND_EAT, SND_BONUS, SND_LEVELUP, SND_POISON, SND_FREEZE, SND_POP, SND_OVER, SND_COUNT };
+void sound_init(void);          /* 시작 시 한 번: WSL이면 Windows 재생기 준비 (pipe) */
+void sound_shutdown(void);      /* 종료 시: 배경음악 끄고 재생기 pipe 닫기 */
 void sound_play(int id);        /* 효과음 재생 (기다리지 않고 바로 돌아옴) */
 void sound_reap(void);          /* 끝난 자식 프로세스 거두기 (매 틱) */
 void sound_bgm_start(void);     /* 배경음악 반복 재생 시작 */

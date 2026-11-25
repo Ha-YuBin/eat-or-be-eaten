@@ -8,12 +8,20 @@
  * 게임(부모)은 기다리지 않고 바로 다음 틱을 진행하므로 화면이 멈추지 않는다.
  *
  * 사용하는 시스템 콜: fork, execlp(execve), open, dup2, close,
- *                    waitpid, kill, sigaction, sigprocmask, getppid, _exit
+ *                    waitpid, kill, sigaction, sigprocmask, getppid, _exit,
+ *                    pipe, fcntl, getcwd, write
+ *
+ * WSL에서는 paplay 소리가 WSL -> Windows 전달 경로를 거치면서 0.2~0.5초 늦게 들림.
+ * 그래서 WSL이면 게임 시작 때 Windows 쪽 재생기(powershell)를 한 번만 띄워 두고,
+ * 효과음이 필요할 때 pipe로 "eat" 같은 소리 이름만 보낸다 (재생기는 미리 파일을 읽어 둠).
+ * 재생기를 못 띄우면 원래대로 paplay를 쓴다.
  *
  * 주의: 이 프로그램은 스레드가 3개인데, fork하면 자식에는 fork를 부른
  * 스레드 하나만 복사된다. 다른 스레드가 잡고 있던 mutex가 잠긴 채로
  * 복사될 수 있으므로, 자식은 시스템 콜만 쓰고 곧바로 exec한다. */
 #include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <unistd.h>
@@ -36,7 +44,14 @@ static const char *const FX_FILE[SND_COUNT] = {
     "sounds/over.wav",      /* SND_OVER    게임 오버       */
 };
 
+/* Windows 재생기에 보내는 소리 이름 (SND_... 순서와 같음) */
+static const char *const FX_NAME[SND_COUNT] = {
+    "eat", "bonus", "levelup", "poison", "freeze", "pop", "over",
+};
+
 static int   enabled    = 1;    /* 설정 메뉴의 Sound ON/OFF */
+static int   win_fd     = -1;   /* Windows 재생기로 가는 pipe의 쓰기 쪽 (-1이면 안 씀) */
+static pid_t win_pid    = 0;    /* Windows 재생기 프로세스 */
 static int   fx_running = 0;    /* 지금 재생 중인 효과음 자식 수 */
 static pid_t bgm_pid    = 0;    /* 배경음악 프로세스 (0이면 없음) */
 
@@ -71,6 +86,19 @@ void sound_play(int id)
 {
     if (!enabled || id < 0 || id >= SND_COUNT)
         return;
+
+    /* WSL: 미리 띄운 Windows 재생기에 소리 이름만 한 줄 보냄 (fork 없음, 바로 재생) */
+    if (win_fd >= 0) {
+        char line[16];
+        int len = snprintf(line, sizeof(line), "%s\n", FX_NAME[id]);
+        if (write(win_fd, line, (size_t)len) == len)
+            return;
+        if (errno == EAGAIN)
+            return;                     /* pipe가 꽉 참: 이번 소리만 건너뜀 */
+        close(win_fd);                  /* 재생기가 꺼짐(EPIPE): 아래 paplay 방식으로 */
+        win_fd = -1;
+    }
+
     if (fx_running >= MAX_FX)
         return;                         /* 너무 많이 겹치면 이번 소리는 건너뜀 */
 
@@ -91,6 +119,13 @@ void sound_reap(void)
     while ((pid = waitpid(-1, NULL, WNOHANG)) > 0) {
         if (pid == bgm_pid)
             bgm_pid = 0;                /* 배경음악 프로세스가 스스로 끝남 (재생 실패 등) */
+        else if (pid == win_pid) {      /* Windows 재생기가 꺼짐 -> 이후엔 paplay 사용 */
+            win_pid = 0;
+            if (win_fd >= 0) {
+                close(win_fd);
+                win_fd = -1;
+            }
+        }
         else if (fx_running > 0)
             fx_running--;
     }
@@ -126,6 +161,8 @@ static void bgm_loop(pid_t game_pid)
     sa.sa_handler = SIG_DFL;
     sigaction(SIGINT, &sa, NULL);       /* Ctrl+C: 게임과 함께 바로 종료 */
 
+    if (win_fd >= 0)
+        close(win_fd);                  /* 이 프로세스는 Windows 재생기 pipe를 안 씀 */
     silence_output();
     sigemptyset(&term_set);
     sigaddset(&term_set, SIGTERM);
@@ -194,4 +231,77 @@ void sound_set_enabled(int on)
 int sound_is_enabled(void)
 {
     return enabled;
+}
+
+/* ---------- WSL: Windows 쪽 효과음 재생기 ----------
+ *  게임 ──pipe("eat\n")──► powershell (효과음 7개를 미리 읽어 둔 SoundPlayer)
+ * 스레드를 만들기 전(main 시작 부분)에 한 번 호출한다. */
+void sound_init(void)
+{
+    /* 재생기가 꺼진 뒤 pipe에 쓰면 SIGPIPE로 게임이 죽으므로 무시 (write가 EPIPE를 돌려줌) */
+    struct sigaction sa;
+    sa.sa_flags = 0;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_handler = SIG_IGN;
+    sigaction(SIGPIPE, &sa, NULL);
+
+    const char *distro = getenv("WSL_DISTRO_NAME");    /* WSL에서만 있는 환경 변수 */
+    char cwd[512];
+    if (distro == NULL || getcwd(cwd, sizeof(cwd)) == NULL)
+        return;                         /* 일반 리눅스: paplay 사용 */
+
+    /* Windows에서 본 sounds 폴더 경로: \\wsl.localhost\<배포판>\home\...\sounds\ */
+    for (char *c = cwd; *c != '\0'; c++)
+        if (*c == '/')
+            *c = '\\';
+    char script[1024];
+    int n = snprintf(script, sizeof(script),
+        "$d='\\\\wsl.localhost\\%s%s\\sounds\\'; $p=@{}; "
+        "foreach($x in 'eat','bonus','levelup','poison','freeze','pop','over'){"
+        "$s=New-Object System.Media.SoundPlayer ($d+$x+'.wav'); $s.Load(); $p[$x]=$s}; "
+        "while(($l=[Console]::In.ReadLine()) -ne $null){ if($p.ContainsKey($l)){ $p[$l].Play() } }",
+        distro, cwd);
+    if (n < 0 || n >= (int)sizeof(script))
+        return;
+
+    int fds[2];
+    if (pipe(fds) < 0)
+        return;
+    /* 쓰기 쪽은 exec하는 다른 자식(paplay)에게 물려주지 않음
+     * -> 게임이 끝나 쓰기 쪽이 닫히면 재생기가 EOF를 받고 스스로 끝남 */
+    fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+
+    pid_t pid = fork();
+    if (pid == 0) {                     /* 자식: pipe 읽기 쪽을 표준 입력으로 */
+        dup2(fds[0], STDIN_FILENO);
+        close(fds[0]);
+        close(fds[1]);
+        int fd = open("/dev/null", O_WRONLY);
+        if (fd >= 0) {
+            dup2(fd, STDOUT_FILENO);
+            dup2(fd, STDERR_FILENO);
+            close(fd);
+        }
+        execlp("powershell.exe", "powershell.exe", "-NoProfile", "-NonInteractive",
+               "-Command", script, (char *)NULL);
+        _exit(127);                     /* powershell 없음 -> sound_reap에서 정리, paplay 사용 */
+    }
+    close(fds[0]);
+    if (pid < 0) {
+        close(fds[1]);
+        return;
+    }
+    fcntl(fds[1], F_SETFL, O_NONBLOCK); /* 재생기가 멈춰도 게임은 절대 기다리지 않음 */
+    win_fd = fds[1];
+    win_pid = pid;
+}
+
+/* 프로그램 끝: 재생기 pipe를 닫으면 재생기는 EOF를 받고 끝남 */
+void sound_shutdown(void)
+{
+    sound_bgm_stop();
+    if (win_fd >= 0) {
+        close(win_fd);
+        win_fd = -1;
+    }
 }
