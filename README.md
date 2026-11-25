@@ -223,18 +223,27 @@ flowchart TD
     Menu -->|종료 선택| Exit["터미널 설정 복구 후 종료"]
 ```
 
-#### 스레드 간 동작
+#### 스레드·프로세스 간 동작
 
 ```mermaid
 flowchart LR
     I["입력 스레드<br/>read()로 키를 읽어 대기열에 넣음"] -->|"키 대기열 (mutex)"| M["메인 스레드<br/>pause() → SIGALRM<br/>키 처리 → game_update<br/>render → write()"]
     M <-->|"게임 mutex"| S["Spawner 스레드<br/>0.6초마다 적 물고기 생성<br/>g->animals에 추가"]
+    M -->|"sound_bgm_start(): fork()"| B["배경음악 관리 프로세스"]
+    B -->|"fork() → exec()"| P["paplay<br/>sounds/bgm.wav"]
+    P -->|"곡 종료 후 waitpid, 반복"| B
+    M -->|"sound_bgm_stop(): SIGTERM"| B
+    B -->|"재생 중인 paplay에 SIGTERM"| P
+    M -->|"효과음 sound_play(): fork() → exec()"| FX["paplay 효과음<br/>동시 최대 3개"]
+    M -.->|"매 틱 회수<br/>waitpid(WNOHANG)"| FX
 ```
 
 - **입력 스레드**는 키보드만 보고, 들어온 키를 원형 버퍼(대기열)에 넣습니다. 메뉴, 맵 선택, 게임, 리더보드 화면 모두 이 대기열에서 키를 꺼내 씁니다. 대기열은 두 스레드가 같이 쓰므로 별도의 mutex로 보호합니다.
 - **Spawner 스레드**와 메인 스레드는 같은 `animals` 배열을 쓰기 때문에 게임 mutex로 보호합니다.
 - 스레드를 만들기 전에 메인에서 `SIGALRM`을 막고(`pthread_sigmask`), 만든 뒤에 메인만 다시 풉니다. 새 스레드는 막힌 상태를 물려받으므로, 타이머 시그널은 항상 메인 스레드의 `pause()`를 깨웁니다.
 - 게임이 끝나면 `pthread_join`으로 Spawner 스레드가 완전히 끝난 뒤에 mutex를 제거합니다.
+- **배경음악은 스레드가 아니라 프로세스**로 재생합니다. 메인에서 `fork()`한 관리 프로세스가 다시 `fork()`와 `exec()`로 `paplay`를 실행하고, 한 곡이 끝나면 다시 실행해 반복합니다. 종료할 때 메인이 `SIGTERM`을 보내면 관리 프로세스가 재생 중인 `paplay`도 종료시킵니다.
+- **효과음**도 `fork()`와 `exec()`로 별도 `paplay` 프로세스에서 재생합니다. 메인은 매 틱 `waitpid(WNOHANG)`으로 끝난 자식 프로세스를 기다리지 않고 회수합니다.
 - **ncurses를 쓰지 않은 이유**: ncurses는 여러 스레드에서 동시에 쓰기에 안전하지 않아서, `termios`와 `write`로 터미널을 직접 제어했습니다.
 
 ---
