@@ -1,5 +1,8 @@
 # Eat or Be Eaten 🐟
 
+A real-time terminal food-chain game in C. Eat smaller fish, grow, and avoid bigger ones.
+Built without ncurses: raw terminal control (termios), SIGALRM game ticks, 3 POSIX threads, and fork/exec-based sound processes.
+
 터미널에서 플레이하는 먹이사슬 생존 게임입니다. 먹이와 작은 물고기를 먹어 점수와 레벨을 올리고, 더 강한 물고기와 복어의 공격을 피해 오래 살아남으세요.
 
 - 혼자 기록에 도전하는 **싱글 플레이**와 한 키보드로 겨루는 **2인 대전**
@@ -10,6 +13,20 @@
 - **과목**: ELEC462 System Programming (경북대학교)
 - **팀**: 12조 · 팀 물고기
 - **팀원**: 김건호, 하유빈
+
+## 스크린샷
+
+| 메인 메뉴 | 맵 선택 |
+| --- | --- |
+| ![메인 메뉴](docs/menu.png) | ![맵 선택](docs/stage.png) |
+
+| 싱글 플레이 (얕은 바다) | 복어 폭발과 게임 오버 |
+| --- | --- |
+| ![게임 화면](docs/play.png) | ![게임 오버](docs/gameover.png) |
+
+| 2인 대전 (오염된 바다) | 2인 대전 (얼음 바다) |
+| --- | --- |
+| ![2인 대전 오염된 바다](docs/battle_polluted.png) | ![2인 대전 얼음 바다](docs/battle_ice.png) |
 
 ---
 
@@ -191,7 +208,7 @@ feature=2     # 0 기본, 1 오염된 바다, 2 얼음 바다
 | 타이머 시그널을 메인 스레드로만       | `pthread_sigmask`                                                         | `main.c`              |
 | 스레드 간 게임 데이터 보호            | `pthread_mutex_lock` / `unlock`                                           | `main.c`, `spawner.c` |
 | 리더보드 저장                         | `open`, `read`, `write`, `lseek`, `close`                                 | `leaderboard.c`       |
-| 닉네임 저장                           | `open`, `read`, `write`, `close`                                          | `settings.c`          |
+| 닉네임·사운드 설정 저장               | `open`, `read`, `write`, `close`                                          | `settings.c`          |
 | 맵 목록 읽기                          | `opendir`, `readdir`, `closedir`, `stat`                                  | `stage.c`             |
 | 효과음 재생 (외부 프로그램 실행)      | `fork`, `execlp`, `open`, `dup2`, `close`, `_exit`                        | `sound.c`             |
 | 끝난 효과음 프로세스 정리 (좀비 방지) | `waitpid(WNOHANG)`                                                        | `sound.c`, `main.c`   |
@@ -249,12 +266,26 @@ flowchart LR
 
 ---
 
+## 만들면서 겪은 문제와 해결
+
+| 문제 | 원인 | 해결 |
+| --- | --- | --- |
+| 2인 대전에서 먼저 누르고 있던 사람의 입력이 끊김 | 터미널은 키를 뗀 순간을 알려주지 않고, 꾹 누르면 마지막 키만 반복됨 | 키 한 번에 몇 칸 헤엄치는 조작으로 변경, 입력 스레드가 두 사람의 키를 대기열에 모음 |
+| 위아래 이동이 좌우보다 훨씬 빨라 보임 | 터미널 칸이 세로로 김 | 가로는 2틱, 세로는 4틱마다 한 칸 이동 |
+| 게임이 가끔 멈춤 | `SIGALRM`이 메인이 아닌 다른 스레드로 전달되어 `pause()`가 깨어나지 못함 | 스레드 생성 전 `pthread_sigmask`로 막고 메인만 다시 풂 |
+| 게임 종료 시 충돌 | Spawner가 아직 mutex를 쓰는 중에 mutex를 제거 | `pthread_join`으로 스레드 종료를 기다린 뒤 mutex 제거 |
+| 스레드가 있는 상태에서 `fork` | 자식에는 `fork`를 부른 스레드 하나만 복사되고, 잠긴 mutex가 넘어올 수 있음 | 자식은 곧바로 `exec`, `dup2`로 출력을 `/dev/null`로 돌리고, `waitpid`로 좀비 회수 |
+| WSL에서 효과음이 0.2~0.5초 늦게 들림 | `time`으로 측정하니 프로그램은 0.02초, 지연은 WSL → Windows 오디오 경로에서 발생 | WSL에서는 Windows 재생기를 미리 띄워 두고 `pipe`로 소리 이름만 전달 |
+
+---
+
 ## 파일 구조
 
 ```
 eat-or-be-eaten/
 ├── Makefile
 ├── README.md
+├── docs/                README 스크린샷
 ├── include/
 │   └── game.h           공용 구조체와 함수 선언
 ├── sounds/              배경음악과 효과음
@@ -275,7 +306,7 @@ eat-or-be-eaten/
 │   ├── game.c           이동, 충돌, 점수, 맵 규칙, 복어
 │   ├── render.c         화면, 메뉴 그리기
 │   ├── stage.c          stages 폴더 읽기
-│   ├── settings.c       닉네임 저장과 불러오기
+│   ├── settings.c       닉네임·사운드 설정 저장과 불러오기
 │   ├── sound.c          효과음, 배경음악 (fork/exec)
 │   ├── input.c          입력 스레드, 키 대기열
 │   ├── term.c           터미널 raw 모드, 키 입력
